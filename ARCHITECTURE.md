@@ -1,0 +1,35 @@
+# KnowledgeDecay AI — Architecture Decisions
+
+## 1. Hardware-Aware Model & Compute Split
+
+The verified target machine has **12 GB system RAM** (~2.45 GB free during baseline inspection) and an **NVIDIA RTX 2050 with 4 GB VRAM**. Running PyTorch embeddings, DeBERTa NLI, and Llama 3.2 3B simultaneously on the GPU would exceed 4 GB VRAM and trigger OOM or heavy Windows paging.
+
+**Decision:**
+- **GPU (RTX 2050, 4 GB VRAM):** Reserved primarily for **Ollama** running `llama3.2:3b` (4-bit quantized, ~2.0 GB weights) with an initial `num_ctx=4096` (reducible if needed) and automatic CPU fallback.
+- **CPU (i5-12450HX, 8 cores / 12 threads):** Dedicated to **PyTorch CPU-only** running `BAAI/bge-small-en-v1.5` (384-dim embeddings) and `cross-encoder/nli-deberta-v3-small` (NLI classification).
+- **Lazy Loading:** Models are loaded on demand and released/not kept simultaneously resident when performing batch analysis vs. RAG generation.
+
+## 2. Technology Stack Decisions
+
+| Component | Decision | Why |
+| :--- | :--- | :--- |
+| **Env Manager** | `uv` + Python 3.12 `.venv` | Isolates dependencies from Anaconda `base` and ensures stable prebuilt Windows ML wheels (`faiss-cpu`, `torch`, `pymupdf`). |
+| **LLM Runtime** | Ollama (`127.0.0.1:11434`) | Localhost-only quantized inference with GPU acceleration and zero paid APIs. |
+| **Embeddings & Search** | `sentence-transformers` + `faiss-cpu` | Fast local CPU vector indexing; `faiss-gpu` lacks official Windows pip wheels. |
+| **RAG Orchestration** | `langchain-core` + `langchain-text-splitters` + Custom Python | Keeps recursive chunking standard while keeping Temporal RAG, policy ranking, auditing, and citation checks transparent and easy to study. |
+| **Persistence** | SQLite + local FAISS files | Zero-server ACID metadata, version history, issue tracking, and human approval audit logs. |
+| **Graph & Viz** | `NetworkX` + `Plotly` | Lightweight directed knowledge graph analysis (`supersedes`, `contradicts`, `duplicates`, `references`) and interactive Streamlit plots. |
+| **UI & Testing** | `Streamlit`, `scikit-learn`, `pytest` | Rapid multi-page UI, real precision/recall/F1 evaluation, and reproducible automated tests. |
+
+## 3. Core Algorithmic Principles
+
+- **Semantic Similarity Is Only a Candidate Filter:** High cosine similarity does not imply duplication or contradiction. Candidate pairs are further evaluated using text hashing, metadata comparison (version, effective date, authority, scope), and NLI entailment/contradiction scores.
+- **Temporal & Scope Preservation:** Historical documents and scope-specific exceptions (e.g., regional vs. global policies) are preserved rather than blindly overwritten.
+- **Grounded Generation & Citation Validation:** Prompts enforce strict context-only answering, programmatic post-checks verify cited chunk IDs exist in retrieved evidence, and insufficient evidence returns an explicit uncertainty response.
+- **Untrusted Document Boundary:** Uploaded PDF/TXT content is parsed strictly as plain text data and wrapped in clear data delimiters in LLM prompts so embedded instructions cannot override system rules.
+
+## 4. Storage Layout (C Drive Only)
+
+- Project code, `.venv`, SQLite DB, and FAISS index live inside `<PROJECT_ROOT>` on the C drive.
+- Ollama binary/models and Hugging Face / PyTorch / uv caches remain in standard C-drive user locations.
+- No files, models, or caches are placed on D drive.

@@ -1,0 +1,73 @@
+# KnowledgeDecay AI — Test Results
+
+> **Policy:** Only directly observed command outputs, measurements, and test runs are recorded here. No test results, accuracy scores, or performance figures are ever estimated or fabricated.
+
+## Phase 2 Smoke Tests (Completed — 2026-12-06)
+
+### 1. Core Environment & Dependency Suite (`tests/test_smoke_phase2.py`)
+
+Command: `.venv\Scripts\python.exe -m pytest tests\test_smoke_phase2.py`  
+Result: **8 passed in 7.23s** (0 warnings, 0 failures)
+
+| Test | Status | Verified Observation |
+| :--- | :--- | :--- |
+| `test_python_312_and_venv` | PASSED | Python `3.12.14` inside `<PROJECT_ROOT>\.venv\Scripts\python.exe` |
+| `test_cpu_only_pytorch` | PASSED | `torch==2.15.0+cpu`, `torch.cuda.is_available() == False`, `torch.version.cuda is None` |
+| `test_sqlite_in_memory` | PASSED | SQLite table creation, insert, and query succeeded |
+| `test_pymupdf_roundtrip` | PASSED | `pymupdf==2.2` created and extracted text from in-memory PDF |
+| `test_faiss_cpu_search` | PASSED | `faiss-cpu==1.16.1` `IndexFlatIP` indexed and retrieved nearest vector (`distance > 0.8`) |
+| `test_networkx_and_plotly_and_sklearn` | PASSED | `networkx==3.7`, `plotly==7.2.0`, `scikit-learn==1.9.1` verified |
+| `test_langchain_text_splitter` | PASSED | `langchain-core==1.9.1` and `langchain-text-splitters==1.2.0` split `Document` cleanly |
+| `test_streamlit_and_settings_c_drive` | PASSED | `streamlit==1.68.0` imported; `config.settings` paths confirmed on `C:` and CPU device |
+
+*Note on sandboxed vs. host execution:* Inside the restricted Windows sandbox, `import faiss` failed with `Windows fatal exception: code 0xc0000008` (`DLL load failed while importing _swigfaiss`). Running in the normal host Windows environment resolved this immediately (`8 passed`).
+
+### 2. Streamlit Headless Startup Check
+
+Command: `streamlit run app.py --server.headless true --server.address 127.0.0.1 --server.port 8501 --browser.gatherUsageStats false`  
+Result: **PASSED** — `http://127.0.0.1:8501/_stcore/health` returned `200 ok`.
+
+### 3. Local Ollama & `llama3.2:3b` Smoke Test
+
+- **Ollama Version:** `0.40.21` (`%LOCALAPPDATA%\Programs\Ollama\ollama.exe`)
+- **Network Binding:** `TCP 127.0.0.1:11434` (`LISTENING`, localhost-only)
+- **Model:** `llama3.2:3b` (ID `a80c4f17acd5`, `1925.85 MB` in `%USERPROFILE%\.ollama`)
+- **Context Window:** `num_ctx=4096`
+- **Processor Split (`ollama ps`):** `20%/80% CPU/GPU` (`2.9 GB` runtime footprint; `nvidia-smi` observed `2425 MiB / 4096 MiB` VRAM, `66%` GPU utilization)
+- **Latency Observed:**
+  - Initial cold load + 50-token answer: `88.59 s` (under `1927.2 MB` free system RAM before load; `1200.2 MB` free after)
+  - Reload from disk cache (`"Say OK"`): `10.03 s`
+  - Warm inference (`"Say OK"`): `0.07 s`
+
+### 4. Embedding Model Smoke Test (`BAAI/bge-small-en-v1.5`, CPU)
+
+- **Cache Location:** `%USERPROFILE%\.cache\huggingface\hub\models--BAAI--bge-small-en-v1.5` (`128.27 MB`)
+- **Embedding Dimension:** `384`
+- **Load Time:** `17.09 s` (initial), `0.49 s` (offline reload with `HF_HUB_OFFLINE=1`, `TRANSFORMERS_OFFLINE=1`, `local_files_only=True`)
+- **Encode Time (3 sentences):** `0.1442 s`
+- **Cosine Similarity Check:**
+  - Related policy sentences: `0.8310`
+  - Unrelated sentence: `0.4483`
+- **Process RSS Delta:** `+175.8 MB` (`442.6 MB` -> `618.4 MB`)
+
+### 5. NLI Contradiction Model Smoke Test (`cross-encoder/nli-deberta-v3-small`, CPU)
+
+- **Cache Location:** `%USERPROFILE%\.cache\huggingface\hub\models--cross-encoder--nli-deberta-v3-small` (`551.92 MB`)
+- **Label Mapping (`id2label`):** `{0: 'contradiction', 1: 'entailment', 2: 'neutral'}`
+- **Load Time:** `34.42 s` (initial), `1.38 s` (offline reload with `HF_HUB_OFFLINE=1`, `TRANSFORMERS_OFFLINE=1`, `local_files_only=True`)
+- **Inference Time (3 pairs):** `0.1603 s`
+- **Predictions Observed:**
+  - Entailment pair -> `entailment` (`p=0.9979`)
+  - Contradiction pair -> `contradiction` (`p=0.9995`)
+  - Neutral pair -> `neutral` (`p=0.9993`)
+- **Process RSS Delta:** `+716.6 MB` (`422.0 MB` -> `1138.7 MB`)
+
+### 6. Offline Verification Scope
+
+- **Verified (Application-Level):** Both Hugging Face models (`BAAI/bge-small-en-v1.5` and `cross-encoder/nli-deberta-v3-small`) loaded and executed with `HF_HUB_OFFLINE=1`, `TRANSFORMERS_OFFLINE=1`, and `local_files_only=True`. Ollama served `llama3.2:3b` strictly over `127.0.0.1:11434` using locally stored weights.
+- **Untested:** Full OS-level air-gapped network disconnection (Wi-Fi/Ethernet disabled) was not performed by the agent; end-to-end RAG, NLI contradiction pipeline, and accuracy evaluation benchmarks are deferred to later phases.
+
+### 7. Storage Verification (C Drive Only)
+
+- **C Drive:** `288.13 GB` -> `296.96 GB` used (`77.75 GB` free, `+8.83 GB` delta)
+- **D Drive:** `41.09 GB` used / `58.91 GB` free (unchanged; zero project/Ollama/HF folders on `D:`)

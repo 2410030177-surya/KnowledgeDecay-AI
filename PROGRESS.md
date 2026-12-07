@@ -1,0 +1,27 @@
+# KnowledgeDecay AI — Project Progress
+
+## Phase Checklist
+
+- [x] **Phase 1: Environment Verification and Planning**
+  - Verified hardware (i5-12450HX, 12 GB RAM, RTX 2050 4 GB VRAM, C: 86.58 GB free), Python/uv/Git/Docker status, and absence of Ollama.
+  - Approved stack, C-drive-only storage policy, and 15-phase plan.
+- [x] **Phase 2: Environment Setup, Project Foundation & Smoke Testing**
+  - [x] Verified model identifiers, availability, and licenses (`llama3.2:3b`, `BAAI/bge-small-en-v1.5`, `cross-encoder/nli-deberta-v3-small`, `Ollama.Ollama` v0.40.21).
+  - [x] Provisioned isolated Python `3.12.14` `.venv` via `uv` with `uv.lock` and CPU-only PyTorch (`2.15.0+cpu`) on C drive.
+  - [x] Created modular folder structure, `pyproject.toml`, `.gitignore`, `.env.example`, `config/settings.py`, `app.py`, and core docs (`README.md`, `PROJECT_SPEC.md`, `ARCHITECTURE.md`, `PROGRESS.md`, `TEST_RESULTS.md`).
+  - [x] Installed official Ollama `0.40.21` and pulled `llama3.2:3b` (`1925.85 MB`) on C drive (`127.0.0.1:11434`).
+  - [x] Downloaded and verified CPU inference + offline loading for `BAAI/bge-small-en-v1.5` (`128.27 MB`) and `cross-encoder/nli-deberta-v3-small` (`551.92 MB`).
+  - [x] Passed all 8 `pytest` smoke tests (`7.23s`), Streamlit health check (`200 ok`), and C-drive-only storage audit (`77.75 GB` free on C:, D: untouched).
+- [ ] **Phase 3:** Core configuration, SQLite schema & repository CRUD layer. *(Awaiting user approval)*
+- [ ] **Phase 4:** Synthetic company document corpus & ground-truth benchmark dataset.
+- [ ] **Phase 5:** Document ingestion (PDF/TXT, SHA-256 preservation, metadata parser, chunking).
+- [ ] **Phase 6:** CPU embedding pipeline (`BAAI/bge-small-en-v1.5`) & persistent FAISS index.
+- [ ] **Phase 7:** Semantic similarity & duplicate detection engine.
+- [ ] **Phase 8:** Outdated information, version & effective-date decay detector.
+- [ ] **Phase 9:** NLI contradiction detection engine (`cross-encoder/nli-deberta-v3-small`).
+- [ ] **Phase 10:** NetworkX graph-based change impact analysis.
+- [ ] **Phase 11:** Basic RAG vs. Temporal RAG engine (`llama3.2:3b`).
+- [ ] **Phase 12:** AI-generated corrections, citation verification & human approval workflow.
+- [ ] **Phase 13:** Streamlit Knowledge Health Dashboard UI.
+- [ ] **Phase 14:** Accuracy evaluation & benchmarking (`scikit-learn` + full `pytest` suite).
+- [ ] **Phase 15:** Final review, optional Docker setup, and interview study guide.

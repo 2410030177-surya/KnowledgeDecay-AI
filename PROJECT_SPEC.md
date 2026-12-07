@@ -1,0 +1,51 @@
+# KnowledgeDecay AI — Project Specification
+
+## 1. Objective
+
+Build a privacy-focused, fully local AI application that detects outdated, contradictory, and duplicate information in company documents using Generative AI, Temporal RAG, Natural Language Inference (NLI), and graph-based analysis.
+
+## 2. Functional Requirements
+
+1. **Document Ingestion & Version Tracking**
+   - Support PDF (`PyMuPDF`) and TXT uploads.
+   - Preserve original uploaded files untouched (`data/raw/`).
+   - Track document version, effective date, expiry date, approval status, authority rank, and scope (department/region/role).
+2. **Semantic Similarity & Duplicate Detection**
+   - Generate dense embeddings locally using `BAAI/bge-small-en-v1.5` and index with `faiss-cpu`.
+   - Identify exact-hash and near-duplicate content while avoiding false positives from semantic similarity alone.
+3. **NLI Contradiction Detection**
+   - Pre-filter candidate pairs via vector similarity before running `cross-encoder/nli-deberta-v3-small`.
+   - Distinguish genuine active contradictions from superseded versions, historical records, and legitimate scope/policy exceptions.
+4. **Outdated Information Detection**
+   - Flag expired effective dates, superseded document versions, and draft/unapproved documents conflicting with approved authoritative policies.
+5. **Basic RAG & Temporal RAG**
+   - Basic RAG: Standard top-K vector similarity retrieval + local LLM answer.
+   - Temporal RAG: Custom Python filtering and re-ranking by effective date, approval status, authority, and scope.
+6. **Graph-Based Change Impact Analysis**
+   - Build a `NetworkX` graph of documents, claims, and relationships (`supersedes`, `references`, `contradicts`, `duplicates`) to compute blast-radius impact.
+7. **AI-Generated Corrections with Citation Validation**
+   - Generate grounded answers and correction proposals using `llama3.2:3b` via Ollama (`num_ctx=4096` initial target).
+   - Validate all cited chunk IDs and supporting text programmatically.
+   - Explicitly acknowledge uncertainty when retrieved evidence is insufficient.
+8. **Human Approval Workflow & Dashboard**
+   - Streamlit dashboard displaying knowledge health metrics, conflict queues, Temporal vs. Basic RAG comparisons, and Plotly impact graphs.
+   - Human-in-the-loop approve/reject/edit actions recorded in SQLite audit logs.
+9. **Evaluation & Benchmarking**
+   - Measure detection accuracy (`scikit-learn` precision, recall, F1) on synthetic labeled documents.
+   - Never fabricate accuracy scores, benchmarks, or test outputs.
+
+## 3. Privacy, Security & Offline Constraints
+
+- Zero paid APIs or mandatory cloud services.
+- Fully local AI processing; offline operation after initial model downloads.
+- Localhost-only service bindings (`127.0.0.1:11434` for Ollama, local Streamlit).
+- Use only synthetic or public documents during development.
+- Disable optional telemetry where supported (`ANONYMIZED_TELEMETRY=false`, `STREAMLIT_BROWSER_GATHER_USAGE_STATS=false`, `HF_HUB_DISABLE_TELEMETRY=1`).
+- Treat uploaded documents strictly as untrusted data; never execute instructions embedded inside document text (prompt-injection awareness).
+- Never commit raw/confidential documents, SQLite databases, vector indexes, `.env`, virtual environments, or model files to Git.
+
+## 4. Storage & Hardware Constraints
+
+- **Storage:** C drive only (`<PROJECT_ROOT>` and standard C-drive user caches). Zero project files or caches on D drive.
+- **Hardware:** Windows 11, Intel Core i5-12450HX, 12 GB RAM, NVIDIA RTX 2050 (4 GB VRAM).
+- **Execution Policy:** Run embeddings and NLI on CPU; reserve GPU VRAM primarily for Ollama; lazy-load models and avoid running all models simultaneously; support CPU fallback.

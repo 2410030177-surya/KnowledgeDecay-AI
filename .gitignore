@@ -1,0 +1,78 @@
+# Python & virtual environments
+.venv/
+venv/
+env/
+.conda/
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+
+# Secrets, environment files, API keys, passwords, and access tokens
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+*secret*
+*token*
+*password*
+credentials*.json
+
+# Downloaded AI models & local model caches (Hugging Face, Ollama, PyTorch, uv)
+models/
+.ollama/
+.cache/
+huggingface/
+torch/
+uv-cache/
+*.gguf
+*.bin
+*.safetensors
+*.pt
+*.pth
+*.onnx
+
+# Private documents and uploaded files
+data/raw/*
+!data/raw/.gitkeep
+data/uploads/*
+uploads/
+
+# SQLite databases & generated FAISS / vector indexes
+data/processed/*
+!data/processed/.gitkeep
+*.db
+*.sqlite
+*.sqlite3
+*.db-wal
+*.db-shm
+*.faiss
+*.index
+*.pkl
+
+# Evaluation artifacts generated locally
+evaluation/reports/*
+!evaluation/reports/.gitkeep
+
+# Temporary files and logs
+*.log
+logs/
+tmp/
+temp/
+*.tmp
+*.bak
+*.swp
+
+# Machine-specific configuration & IDE/OS files
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+desktop.ini
+*.user

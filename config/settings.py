@@ -1,0 +1,50 @@
+"""Centralized application configuration for KnowledgeDecay AI.
+
+All storage paths stay on the local C: drive workspace or standard user caches.
+Embedding and NLI models run on CPU so the RTX 2050 (4 GB VRAM) remains
+dedicated to local Ollama inference.
+"""
+
+from pathlib import Path
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+
+
+class Settings(BaseSettings):
+    """Runtime settings loaded from environment variables or .env if present."""
+
+    model_config = SettingsConfigDict(
+        env_file=PROJECT_ROOT / ".env",
+        env_file_encoding="utf-8",
+        extra="ignore",
+    )
+
+    # Project paths (C drive only)
+    project_root: Path = PROJECT_ROOT
+    raw_data_dir: Path = PROJECT_ROOT / "data" / "raw"
+    processed_data_dir: Path = PROJECT_ROOT / "data" / "processed"
+    synthetic_corpus_dir: Path = PROJECT_ROOT / "data" / "synthetic_corpus"
+    sqlite_db_path: Path = PROJECT_ROOT / "data" / "processed" / "knowledgedecay.db"
+    faiss_index_path: Path = PROJECT_ROOT / "data" / "processed" / "chunks.faiss"
+
+    # Local Ollama settings (localhost only)
+    ollama_base_url: str = "http://127.0.0.1:11434"
+    ollama_model: str = "llama3.2:3b"
+    ollama_fallback_model: str = "llama3.2:1b"
+    ollama_num_ctx: int = 4096
+
+    # Local Hugging Face models (CPU inference)
+    embedding_model_id: str = "BAAI/bge-small-en-v1.5"
+    nli_model_id: str = "cross-encoder/nli-deberta-v3-small"
+    embedding_device: str = "cpu"
+    nli_device: str = "cpu"
+
+    # Privacy / offline flags
+    hf_hub_offline: bool = False
+    transformers_offline: bool = False
+
+
+def get_settings() -> Settings:
+    """Return a validated Settings instance."""
+    return Settings()
