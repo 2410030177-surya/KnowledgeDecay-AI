@@ -34,6 +34,23 @@ class DocumentPageRecord:
 
 
 @dataclass(frozen=True)
+class DocumentChunkRecord:
+    """Chunk of extracted page text persisted in SQLite and mapped to FAISS via faiss_id."""
+
+    chunk_id: str
+    doc_id: str
+    page_number: int
+    section_heading: str | None
+    chunk_index: int
+    chunk_text: str
+    chunk_hash: str
+
+    @property
+    def char_count(self) -> int:
+        return len(self.chunk_text)
+
+
+@dataclass(frozen=True)
 class DocumentRecord:
     """Complete document metadata and extracted text stored in SQLite."""
 
@@ -244,7 +261,152 @@ class DocumentRepository:
         return True
 
     def delete_document(self, doc_id: str) -> bool:
-        """Explicitly delete a document record and its cascaded pages."""
+        """Explicitly delete a document record and its cascaded pages and chunks."""
         with get_connection(self.db_path) as conn:
             cursor = conn.execute("DELETE FROM documents WHERE doc_id = ?", (doc_id,))
             return cursor.rowcount > 0
+
+    def save_document_chunks(
+        self,
+        doc_id: str,
+        chunks: list[DocumentChunkRecord],
+        replace_existing: bool = False,
+    ) -> list[int]:
+        """Store chunks for a document in SQLite and return assigned faiss_id integers.
+
+        If chunks already exist and replace_existing is False, returns existing
+        faiss_ids without duplicating rows.
+        """
+        existing = self.get_document_chunks(doc_id)
+        if existing and not replace_existing:
+            return [int(row["faiss_id"]) for row in existing]
+
+        insert_sql = """
+            INSERT INTO document_chunks (
+                chunk_id, doc_id, page_number, section_heading,
+                chunk_index, chunk_text, char_count, chunk_hash, indexed_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL)
+        """
+        with get_connection(self.db_path) as conn:
+            if replace_existing and existing:
+                conn.execute("DELETE FROM document_chunks WHERE doc_id = ?", (doc_id,))
+            for chunk in chunks:
+                conn.execute(
+                    insert_sql,
+                    (
+                        chunk.chunk_id,
+                        chunk.doc_id,
+                        chunk.page_number,
+                        chunk.section_heading,
+                        chunk.chunk_index,
+                        chunk.chunk_text,
+                        chunk.char_count,
+                        chunk.chunk_hash,
+                    ),
+                )
+
+        saved = self.get_document_chunks(doc_id)
+        return [int(row["faiss_id"]) for row in saved]
+
+    def get_document_chunks(self, doc_id: str) -> list[dict[str, Any]]:
+        """Return ordered chunks for a document."""
+        with get_connection(self.db_path) as conn:
+            rows = conn.execute(
+                """
+                SELECT faiss_id, chunk_id, doc_id, page_number, section_heading,
+                       chunk_index, chunk_text, char_count, chunk_hash, indexed_at
+                FROM document_chunks
+                WHERE doc_id = ?
+                ORDER BY chunk_index ASC
+                """,
+                (doc_id,),
+            ).fetchall()
+        return [dict(row) for row in rows]
+
+    def get_unindexed_chunks(self) -> list[dict[str, Any]]:
+        """Return all chunks not yet marked as indexed in FAISS."""
+        with get_connection(self.db_path) as conn:
+            rows = conn.execute(
+                """
+                SELECT faiss_id, chunk_id, doc_id, page_number, section_heading,
+                       chunk_index, chunk_text, char_count, chunk_hash, indexed_at
+                FROM document_chunks
+                WHERE indexed_at IS NULL
+                ORDER BY faiss_id ASC
+                """
+            ).fetchall()
+        return [dict(row) for row in rows]
+
+    def get_indexed_chunks(self) -> list[dict[str, Any]]:
+        """Return all chunks currently marked as indexed in FAISS."""
+        with get_connection(self.db_path) as conn:
+            rows = conn.execute(
+                """
+                SELECT faiss_id, chunk_id, doc_id, page_number, section_heading,
+                       chunk_index, chunk_text, char_count, chunk_hash, indexed_at
+                FROM document_chunks
+                WHERE indexed_at IS NOT NULL
+                ORDER BY faiss_id ASC
+                """
+            ).fetchall()
+        return [dict(row) for row in rows]
+
+    def mark_chunks_indexed(self, faiss_ids: list[int], timestamp: str) -> None:
+        """Record indexing timestamp for the given FAISS vector IDs."""
+        if not faiss_ids:
+            return
+        placeholders = ", ".join("?" for _ in faiss_ids)
+        with get_connection(self.db_path) as conn:
+            conn.execute(
+                f"UPDATE document_chunks SET indexed_at = ? WHERE faiss_id IN ({placeholders})",
+                [timestamp, *faiss_ids],
+            )
+
+    def clear_all_indexed_flags(self) -> None:
+        """Reset indexed_at to NULL across all chunks before a full index rebuild."""
+        with get_connection(self.db_path) as conn:
+            conn.execute("UPDATE document_chunks SET indexed_at = NULL")
+
+    def get_chunks_by_faiss_ids(self, faiss_ids: list[int]) -> dict[int, dict[str, Any]]:
+        """Fetch chunk text and parent document metadata keyed by faiss_id."""
+        if not faiss_ids:
+            return {}
+        placeholders = ", ".join("?" for _ in faiss_ids)
+        with get_connection(self.db_path) as conn:
+            rows = conn.execute(
+                f"""
+                SELECT c.faiss_id, c.chunk_id, c.doc_id, c.page_number, c.section_heading,
+                       c.chunk_index, c.chunk_text, c.char_count, c.indexed_at,
+                       d.title AS doc_title, d.original_filename, d.category,
+                       d.version, d.approval_status, d.effective_start_date,
+                       d.effective_end_date, d.source_authority, d.applicable_scope
+                FROM document_chunks c
+                INNER JOIN documents d ON c.doc_id = d.doc_id
+                WHERE c.faiss_id IN ({placeholders})
+                """,
+                faiss_ids,
+            ).fetchall()
+        return {int(row["faiss_id"]): dict(row) for row in rows}
+
+    def get_indexing_stats(self) -> dict[str, int]:
+        """Return high-level document and chunk indexing counts from SQLite."""
+        with get_connection(self.db_path) as conn:
+            total_docs = conn.execute("SELECT COUNT(*) FROM documents").fetchone()[0]
+            chunked_docs = conn.execute(
+                "SELECT COUNT(DISTINCT doc_id) FROM document_chunks"
+            ).fetchone()[0]
+            indexed_docs = conn.execute(
+                "SELECT COUNT(DISTINCT doc_id) FROM document_chunks WHERE indexed_at IS NOT NULL"
+            ).fetchone()[0]
+            total_chunks = conn.execute("SELECT COUNT(*) FROM document_chunks").fetchone()[0]
+            indexed_chunks = conn.execute(
+                "SELECT COUNT(*) FROM document_chunks WHERE indexed_at IS NOT NULL"
+            ).fetchone()[0]
+        return {
+            "total_documents": int(total_docs),
+            "chunked_documents": int(chunked_docs),
+            "indexed_documents": int(indexed_docs),
+            "total_chunks": int(total_chunks),
+            "indexed_chunks": int(indexed_chunks),
+            "unindexed_chunks": int(total_chunks - indexed_chunks),
+        }

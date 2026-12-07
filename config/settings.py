@@ -39,8 +39,18 @@ class Settings(BaseSettings):
     nli_model_id: str = "cross-encoder/nli-deberta-v3-small"
     embedding_device: str = "cpu"
     nli_device: str = "cpu"
+    embedding_dim: int = 384
+    embedding_batch_size: int = 16
+    embedding_query_instruction: str = (
+        "Represent this sentence for searching relevant passages: "
+    )
 
-    # Ingestion & upload limits (C drive only)
+    # Chunking and semantic search defaults
+    chunk_size: int = 500
+    chunk_overlap: int = 100
+    default_top_k: int = 5
+
+    # Ingestion & upload limits (C drive only; kept consistent with .streamlit/config.toml)
     max_upload_size_mb: int = 25
     allowed_extensions: tuple[str, ...] = (".pdf", ".txt")
 

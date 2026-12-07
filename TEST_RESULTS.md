@@ -98,3 +98,37 @@ Result: **16 passed in 9.81s** (0 failures, 0 warnings)
 
 Command: `streamlit run app.py --server.headless true --server.address 127.0.0.1 --server.port 8501 --browser.gatherUsageStats false`  
 Result: **PASSED** — `http://127.0.0.1:8501/_stcore/health` returned `200 ok`.
+
+
+---
+
+## Phase 4 Tests: Chunking, CPU Embeddings, FAISS Indexing & Semantic Search (Completed — 2026-12-07)
+
+### 1. Automated Test Suite (`tests/test_phase4_embeddings_search.py` + Phase 2 & 3 Regressions)
+
+Command: `.venv\Scripts\python.exe -m pytest`  
+Result: **22 passed in 21.30s** (0 failures, 0 warnings)
+
+| Test | Status | Verified Observation |
+| :--- | :--- | :--- |
+| `test_chunking_overlap_and_deduplication` | PASSED | 500-char / 100-char overlap splitter preserved `doc_id`, `page_number`, `section_heading`, overlapping tails, and deduplicated chunks |
+| `test_embedding_dimensions_and_normalization` | PASSED | `BAAI/bge-small-en-v1.5` (CPU, offline) output `float32` shape `(N, 384)` with L2 norm `1.0` (`atol=1e-5`) |
+| `test_faiss_indexing_persistence_duplicate_guard_and_search` | PASSED | Indexed 4 chunks across 3 docs; repeat run returned `up_to_date` (`0` added); persisted across restarted instance; paraphrased queries matched expected docs |
+| `test_deleted_changed_docs_empty_queries_and_missing_index` | PASSED | Rejected empty queries, handled missing/corrupted index safely, removed deleted doc vectors, re-indexed edited doc, and recovered via `rebuild_index()` |
+| `test_upload_size_limit_consistency` | PASSED | `streamlit.config.get_option("server.maxUploadSize") == 25` matches `Settings.max_upload_size_mb == 25` |
+| `test_streamlit_search_tab_renders_without_eager_model_load` | PASSED | `AppTest` rendered all 3 tabs cleanly without eagerly loading embedding weights |
+| Phase 2 & Phase 3 regression tests (16 tests) | PASSED | All 8 Phase 2 smoke tests and 8 Phase 3 ingestion/SQLite/UI tests passed |
+
+### 2. Measured Runtime, Memory & Semantic Search Examples
+
+Executed via isolated benchmark script on 3 synthetic documents (4 chunks):
+
+- **Indexing Execution Time (`index_pending_documents`, including lazy model load + chunking + embedding + FAISS write):** `0.51 s`
+- **Process RSS Memory:** `474.4 MB` (baseline) -> `630.7 MB` (after load & indexing, `+156.3 MB`) -> `499.2 MB` (after `embedder.unload()`)
+- **FAISS File Size (4 vectors, `IndexIDMap2` + `IndexFlatIP`):** `6,266 bytes` (`6.12 KB`)
+- **Observed Semantic Search Results (Cosine Similarity `[-1.0, 1.0]`):**
+  1. Query (`18.3 ms`): *"How many paid holidays per year do full-time workers earn?"* -> Rank #1 `0.7633` (`DOC-LEAVE`, Page 1: `"1. Leave Entitlement\nFull-time staff receive 18 paid vacation days each calendar year."`); Rank #2 `0.6985` (`DOC-LEAVE`, Page 2)
+  2. Query (`29.8 ms`): *"How do developers sign in securely to the corporate VPN?"* -> Rank #1 `0.7600` (`DOC-SEC`, Page 1: `"1. Network Security\nEngineers must use an authenticator app for VPN MFA login."`); Rank #2 `0.4684` (`DOC-LEAVE`, Page 1)
+  3. Query (`24.3 ms`): *"What is the daily food reimbursement limit during work trips?"* -> Rank #1 `0.7800` (`DOC-EXP`, Page 1: `"1. Travel Meals\nDomestic business travel allows up to 45 USD per day for meals."`); Rank #2 `0.6464` (`DOC-LEAVE`, Page 1)
+
+*Note:* Manual browser testing of the Streamlit UI remains deferred by the user and is not claimed as completed.

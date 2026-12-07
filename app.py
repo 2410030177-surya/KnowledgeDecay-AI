@@ -1,4 +1,4 @@
-"""KnowledgeDecay AI — Streamlit Entry Point (Phase 3: Ingestion & SQLite)."""
+"""KnowledgeDecay AI — Streamlit Entry Point (Phase 4: Chunking, Embeddings & FAISS Search)."""
 
 import streamlit as st
 

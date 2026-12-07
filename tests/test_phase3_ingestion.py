@@ -326,7 +326,7 @@ def test_streamlit_ui_renders_upload_and_library(
     app_path = Path(__file__).resolve().parent.parent / "app.py"
     app = AppTest.from_file(str(app_path)).run()
     assert not app.exception
-    assert len(app.tabs) == 2
+    assert len(app.tabs) >= 2
     assert "KnowledgeDecay AI" in app.title[0].value
     assert len(app.dataframe) == 1
     assert "18 days of paid leave" in app.text_area[0].value

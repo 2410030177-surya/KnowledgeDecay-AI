@@ -45,11 +45,29 @@ CREATE TABLE IF NOT EXISTS document_pages (
 );
 """
 
+DOCUMENT_CHUNKS_TABLE_SQL = """
+CREATE TABLE IF NOT EXISTS document_chunks (
+    faiss_id INTEGER PRIMARY KEY AUTOINCREMENT,
+    chunk_id TEXT NOT NULL UNIQUE,
+    doc_id TEXT NOT NULL,
+    page_number INTEGER NOT NULL CHECK (page_number >= 1),
+    section_heading TEXT,
+    chunk_index INTEGER NOT NULL CHECK (chunk_index >= 0),
+    chunk_text TEXT NOT NULL,
+    char_count INTEGER NOT NULL CHECK (char_count > 0),
+    chunk_hash TEXT NOT NULL,
+    indexed_at TEXT,
+    FOREIGN KEY (doc_id) REFERENCES documents (doc_id) ON DELETE CASCADE
+);
+"""
+
 INDEXES_SQL = (
     "CREATE INDEX IF NOT EXISTS idx_documents_sha256 ON documents (sha256_hash);",
     "CREATE INDEX IF NOT EXISTS idx_documents_category ON documents (category);",
     "CREATE INDEX IF NOT EXISTS idx_documents_status ON documents (approval_status);",
     "CREATE INDEX IF NOT EXISTS idx_pages_doc_id ON document_pages (doc_id);",
+    "CREATE INDEX IF NOT EXISTS idx_chunks_doc_id ON document_chunks (doc_id);",
+    "CREATE INDEX IF NOT EXISTS idx_chunks_indexed_at ON document_chunks (indexed_at);",
 )
 
 
@@ -67,5 +85,6 @@ def init_db(db_path: Path) -> None:
     with get_connection(db_path) as conn:
         conn.execute(DOCUMENTS_TABLE_SQL)
         conn.execute(DOCUMENT_PAGES_TABLE_SQL)
+        conn.execute(DOCUMENT_CHUNKS_TABLE_SQL)
         for index_sql in INDEXES_SQL:
             conn.execute(index_sql)

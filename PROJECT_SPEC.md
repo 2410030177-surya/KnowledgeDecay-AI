@@ -11,9 +11,13 @@ Build a privacy-focused, fully local AI application that detects outdated, contr
    - Preserve original uploaded files untouched (`data/raw/`) and store page-level text + section headings in SQLite (`document_pages`).
    - Detect scanned/image-only PDFs without extractable text and reject gracefully without installing OCR libraries.
    - Track document ID, title, original filename, category, version, effective start/end dates, approval status, source authority, applicable scope, superseded document ID, upload timestamp, and SHA-256 hash without inventing missing metadata.
-2. **Semantic Similarity & Duplicate Detection**
-   - Generate dense embeddings locally using `BAAI/bge-small-en-v1.5` and index with `faiss-cpu`.
-   - Identify exact-hash and near-duplicate content while avoiding false positives from semantic similarity alone.
+2. **Chunking, Embeddings, FAISS Indexing & Semantic Search** *(Implemented in Phase 4)*
+   - Split extracted document pages via `RecursiveCharacterTextSplitter` (`chunk_size=500`, `chunk_overlap=100`), deduplicate identical chunks, and persist in SQLite `document_chunks`.
+   - Generate 384-dim L2-normalized embeddings locally on CPU using `BAAI/bge-small-en-v1.5` (`local_files_only=True`, batch size `16`, BGE query instruction prefix for search queries).
+   - Index vectors in persistent `faiss.IndexIDMap2(faiss.IndexFlatIP(384))` mapped 1:1 to `document_chunks.faiss_id`, with duplicate-index prevention, deleted/changed document synchronization, and index rebuild recovery.
+   - Support natural-language semantic search returning top-K chunks with raw cosine similarity scores (never presented as accuracy/confidence percentages) and source citations.
+   - Enforce consistent `25 MB` per-file upload limit across `.streamlit/config.toml` and backend `Settings`.
+   - *(Upcoming in Phase 5+)* Near-duplicate clustering and full duplicate detection workflows.
 3. **NLI Contradiction Detection**
    - Pre-filter candidate pairs via vector similarity before running `cross-encoder/nli-deberta-v3-small`.
    - Distinguish genuine active contradictions from superseded versions, historical records, and legitimate scope/policy exceptions.

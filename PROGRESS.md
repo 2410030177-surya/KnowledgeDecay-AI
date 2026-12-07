@@ -18,8 +18,14 @@
   - [x] Built basic Streamlit upload & document viewer interface (`ui/pages_ingestion.py`, `app.py`).
   - [x] Added synthetic samples (`data/synthetic_corpus/`) and Phase 3 test suite (`tests/test_phase3_ingestion.py`) — 16/16 tests passed (`9.81s`).
   - [x] Created `PHASE_3_REPORT.md` and updated specs/test results. *(Awaiting user approval to commit/push or start Phase 4)*
-- [ ] **Phase 4:** Synthetic company document corpus & ground-truth benchmark dataset.
-- [ ] **Phase 5:** Text chunking & section-aware segmentation refinement.
+- [x] **Phase 4: Document Chunking, Embeddings, FAISS Indexing & Semantic Search**
+  - [x] Extended SQLite schema with `document_chunks` (`faiss_id` primary key + `chunk_id`, `page_number`, `section_heading`, `chunk_hash`, `indexed_at`).
+  - [x] Implemented `src/ingestion/chunker.py` (`RecursiveCharacterTextSplitter`, 500 chars / 100 overlap, empty & duplicate chunk filtering).
+  - [x] Implemented `src/embeddings/embedder.py` (lazy-loaded offline CPU `BAAI/bge-small-en-v1.5`, 384-dim L2-normalized, batch size 16, BGE query prefix, `unload()`).
+  - [x] Implemented `src/embeddings/vector_store.py` (`faiss.IndexIDMap2(IndexFlatIP(384))`, persistence, consistency verification, duplicate-index guard, delete/reindex sync, rebuild).
+  - [x] Extended Streamlit UI (`ui/pages_search.py`, `.streamlit/config.toml` aligning 25 MB upload limit across frontend & backend).
+  - [x] Verified 22/22 `pytest` tests (`21.30s`), measured RAM/latency/search examples, and created `PHASE_4_REPORT.md`. *(Awaiting user approval before commit or Phase 5; manual browser testing of Phase 3/4 UI remains deferred by user)*
+- [ ] **Phase 5:** Semantic similarity & duplicate detection engine.
 - [ ] **Phase 6:** CPU embedding pipeline (`BAAI/bge-small-en-v1.5`) & persistent FAISS index.
 - [ ] **Phase 7:** Semantic similarity & duplicate detection engine.
 - [ ] **Phase 8:** Outdated information, version & effective-date decay detector.

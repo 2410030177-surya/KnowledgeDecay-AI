@@ -13,14 +13,18 @@ from src.ingestion.validators import (
     ALLOWED_CATEGORIES,
     DocumentMetadataInput,
 )
+from ui.pages_search import render_search_tab
 
 
-def _render_upload_tab(service: IngestionService, repository: DocumentRepository) -> None:
+def _render_upload_tab(
+    settings: Settings, service: IngestionService, repository: DocumentRepository
+) -> None:
     """Render the multi-file upload and metadata entry form."""
     st.subheader("Upload PDF or TXT Documents")
     st.caption(
-        "Files are validated locally, stored safely on the C drive without overwriting, "
-        "checked for SHA-256 duplicates, and persisted in SQLite."
+        f"Files are validated locally (max {settings.max_upload_size_mb} MB per file), "
+        "stored safely on the C drive without overwriting, checked for SHA-256 duplicates, "
+        "and persisted in SQLite."
     )
 
     uploaded_files = st.file_uploader(
@@ -213,12 +217,16 @@ def _render_library_tab(repository: DocumentRepository) -> None:
 
 
 def render_ingestion_page(settings: Settings) -> None:
-    """Initialize SQLite repository and render the Phase 3 upload & library tabs."""
+    """Initialize SQLite repository and render upload, library, and search tabs."""
     repository = DocumentRepository(settings.sqlite_db_path)
     service = IngestionService(settings=settings, repository=repository)
 
-    tab_upload, tab_library = st.tabs(["Upload Documents", "Document Library & Preview"])
+    tab_upload, tab_library, tab_search = st.tabs(
+        ["Upload Documents", "Document Library & Preview", "Indexing & Semantic Search"]
+    )
     with tab_upload:
-        _render_upload_tab(service=service, repository=repository)
+        _render_upload_tab(settings=settings, service=service, repository=repository)
     with tab_library:
         _render_library_tab(repository=repository)
+    with tab_search:
+        render_search_tab(settings=settings, repository=repository)
