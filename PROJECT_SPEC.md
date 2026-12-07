@@ -6,10 +6,11 @@ Build a privacy-focused, fully local AI application that detects outdated, contr
 
 ## 2. Functional Requirements
 
-1. **Document Ingestion & Version Tracking**
-   - Support PDF (`PyMuPDF`) and TXT uploads.
-   - Preserve original uploaded files untouched (`data/raw/`).
-   - Track document version, effective date, expiry date, approval status, authority rank, and scope (department/region/role).
+1. **Document Ingestion & Version Tracking** *(Implemented in Phase 3)*
+   - Support PDF (`PyMuPDF`) and TXT uploads (single and multi-file) with 25 MB size limit, filename sanitization, and collision-proof storage (`<doc_id>_<safe_filename>`).
+   - Preserve original uploaded files untouched (`data/raw/`) and store page-level text + section headings in SQLite (`document_pages`).
+   - Detect scanned/image-only PDFs without extractable text and reject gracefully without installing OCR libraries.
+   - Track document ID, title, original filename, category, version, effective start/end dates, approval status, source authority, applicable scope, superseded document ID, upload timestamp, and SHA-256 hash without inventing missing metadata.
 2. **Semantic Similarity & Duplicate Detection**
    - Generate dense embeddings locally using `BAAI/bge-small-en-v1.5` and index with `faiss-cpu`.
    - Identify exact-hash and near-duplicate content while avoiding false positives from semantic similarity alone.

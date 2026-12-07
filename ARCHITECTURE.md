@@ -28,8 +28,10 @@ The verified target machine has **12 GB system RAM** (~2.45 GB free during basel
 - **Grounded Generation & Citation Validation:** Prompts enforce strict context-only answering, programmatic post-checks verify cited chunk IDs exist in retrieved evidence, and insufficient evidence returns an explicit uncertainty response.
 - **Untrusted Document Boundary:** Uploaded PDF/TXT content is parsed strictly as plain text data and wrapped in clear data delimiters in LLM prompts so embedded instructions cannot override system rules.
 
-## 4. Storage Layout (C Drive Only)
+## 4. Phase 3 Storage & Ingestion Layout (C Drive Only)
 
-- Project code, `.venv`, SQLite DB, and FAISS index live inside `<PROJECT_ROOT>` on the C drive.
+- Project code, `.venv`, SQLite DB (`data/processed/knowledgedecay.db`), and raw files (`data/raw/`) live inside `<PROJECT_ROOT>` on the C drive.
+- Uploaded raw files are stored under `<doc_id>_<sanitized_filename>` after SHA-256 duplicate verification and text extraction succeed, preventing partial/orphan files or accidental overwriting.
+- SQLite uses two normalized tables (`documents` and `document_pages`) with parameterized `sqlite3` queries (no ORM) and `PRAGMA foreign_keys = ON`.
 - Ollama binary/models and Hugging Face / PyTorch / uv caches remain in standard C-drive user locations.
 - No files, models, or caches are placed on D drive.

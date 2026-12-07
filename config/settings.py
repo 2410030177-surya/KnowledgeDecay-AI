@@ -40,9 +40,18 @@ class Settings(BaseSettings):
     embedding_device: str = "cpu"
     nli_device: str = "cpu"
 
+    # Ingestion & upload limits (C drive only)
+    max_upload_size_mb: int = 25
+    allowed_extensions: tuple[str, ...] = (".pdf", ".txt")
+
     # Privacy / offline flags
     hf_hub_offline: bool = False
     transformers_offline: bool = False
+
+    @property
+    def max_upload_bytes(self) -> int:
+        """Maximum allowed upload file size in bytes."""
+        return self.max_upload_size_mb * 1024 * 1024
 
 
 def get_settings() -> Settings:

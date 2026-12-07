@@ -12,9 +12,14 @@
   - [x] Installed official Ollama `0.40.21` and pulled `llama3.2:3b` (`1925.85 MB`) on C drive (`127.0.0.1:11434`).
   - [x] Downloaded and verified CPU inference + offline loading for `BAAI/bge-small-en-v1.5` (`128.27 MB`) and `cross-encoder/nli-deberta-v3-small` (`551.92 MB`).
   - [x] Passed all 8 `pytest` smoke tests (`7.23s`), Streamlit health check (`200 ok`), and C-drive-only storage audit (`77.75 GB` free on C:, D: untouched).
-- [ ] **Phase 3:** Core configuration, SQLite schema & repository CRUD layer. *(Awaiting user approval)*
+- [x] **Phase 3: Document Ingestion & SQLite Database**
+  - [x] Implemented `src/db/schema.py` & `src/db/repository.py` (parameterized SQLite CRUD for `documents` and `document_pages`).
+  - [x] Implemented `src/ingestion/validators.py`, `src/ingestion/extractor.py` (PyMuPDF PDF + Python TXT + scanned PDF detection), and `src/ingestion/service.py` (SHA-256 duplicate check + safe C-drive storage).
+  - [x] Built basic Streamlit upload & document viewer interface (`ui/pages_ingestion.py`, `app.py`).
+  - [x] Added synthetic samples (`data/synthetic_corpus/`) and Phase 3 test suite (`tests/test_phase3_ingestion.py`) — 16/16 tests passed (`9.81s`).
+  - [x] Created `PHASE_3_REPORT.md` and updated specs/test results. *(Awaiting user approval to commit/push or start Phase 4)*
 - [ ] **Phase 4:** Synthetic company document corpus & ground-truth benchmark dataset.
-- [ ] **Phase 5:** Document ingestion (PDF/TXT, SHA-256 preservation, metadata parser, chunking).
+- [ ] **Phase 5:** Text chunking & section-aware segmentation refinement.
 - [ ] **Phase 6:** CPU embedding pipeline (`BAAI/bge-small-en-v1.5`) & persistent FAISS index.
 - [ ] **Phase 7:** Semantic similarity & duplicate detection engine.
 - [ ] **Phase 8:** Outdated information, version & effective-date decay detector.

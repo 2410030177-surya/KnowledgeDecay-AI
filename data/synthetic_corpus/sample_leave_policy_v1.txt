@@ -1,0 +1,6 @@
+# 1. Purpose
+This synthetic Leave Policy defines annual paid leave entitlements for full-time employees.
+
+# 2. Annual Leave Allowance
+Full-time employees receive 18 days of annual paid leave per calendar year, accrued monthly.
+Carry-over of unused leave is capped at 5 days into the following calendar year.

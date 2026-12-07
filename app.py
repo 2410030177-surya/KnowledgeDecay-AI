@@ -1,11 +1,13 @@
-"""KnowledgeDecay AI — Streamlit Entry Point (Phase 2 Foundation)."""
+"""KnowledgeDecay AI — Streamlit Entry Point (Phase 3: Ingestion & SQLite)."""
 
 import streamlit as st
+
 from config.settings import get_settings
+from ui.pages_ingestion import render_ingestion_page
 
 
 def main() -> None:
-    """Render the initial Phase 2 status page."""
+    """Render the KnowledgeDecay AI application."""
     settings = get_settings()
     st.set_page_config(
         page_title="KnowledgeDecay AI",
@@ -16,24 +18,8 @@ def main() -> None:
     st.caption(
         "Privacy-focused local AI for detecting outdated, contradictory, and duplicate knowledge."
     )
-    st.info(
-        "Phase 2 Foundation Ready. Full document ingestion, Temporal RAG, NLI contradiction "
-        "detection, graph impact analysis, and dashboard modules will be built in Phases 3–15."
-    )
 
-    with st.expander("Verified Local Configuration", expanded=True):
-        st.json(
-            {
-                "ollama_base_url": settings.ollama_base_url,
-                "ollama_model": settings.ollama_model,
-                "ollama_num_ctx": settings.ollama_num_ctx,
-                "embedding_model_id": settings.embedding_model_id,
-                "embedding_device": settings.embedding_device,
-                "nli_model_id": settings.nli_model_id,
-                "nli_device": settings.nli_device,
-                "sqlite_db_path": str(settings.sqlite_db_path),
-            }
-        )
+    render_ingestion_page(settings)
 
 
 if __name__ == "__main__":

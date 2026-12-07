@@ -71,3 +71,30 @@ Result: **PASSED** — `http://127.0.0.1:8501/_stcore/health` returned `200 ok`.
 
 - **C Drive:** `288.13 GB` -> `296.96 GB` used (`77.75 GB` free, `+8.83 GB` delta)
 - **D Drive:** `41.09 GB` used / `58.91 GB` free (unchanged; zero project/Ollama/HF folders on `D:`)
+
+
+---
+
+## Phase 3 Tests: Document Ingestion, SQLite CRUD & Basic UI (Completed — 2026-12-07)
+
+### 1. Automated Test Suite (`tests/test_phase3_ingestion.py` + Phase 2 Regressions)
+
+Command: `.venv\Scripts\python.exe -m pytest`  
+Result: **16 passed in 9.81s** (0 failures, 0 warnings)
+
+| Test | Status | Verified Observation |
+| :--- | :--- | :--- |
+| `test_successful_pdf_upload_and_page_preservation` | PASSED | Synthetic 2-page PDF extracted via PyMuPDF; page numbers (`1`, `2`), headings, SHA-256, and `None` end date preserved |
+| `test_multiple_uploads_and_same_filename_no_overwrite` | PASSED | Multi-file TXT + PDF ingestion; identical filenames stored separately with `<doc_id>_` prefix and valid supersession link |
+| `test_duplicate_sha256_detection_even_with_renamed_file` | PASSED | Identical content uploaded under a different filename returned `duplicate` with existing `doc_id` |
+| `test_metadata_validation_dates_and_supersession` | PASSED | Rejected reversed dates, non-ISO dates, missing supersession target, and self-supersession |
+| `test_empty_corrupted_scanned_and_unsupported_files` | PASSED | Rejected 0-byte TXT, whitespace-only TXT, binary-null TXT, corrupted PDF, image-only scanned PDF, `.docx`, and >1 MB limit |
+| `test_unsafe_filenames_are_sanitized` | PASSED | Path traversal (`../../`) and unsafe characters stripped cleanly inside `raw_data_dir` |
+| `test_repository_crud_operations` | PASSED | Parameterized SQLite create, get, filter list, whitelisted metadata update, duplicate guard, and delete verified |
+| `test_streamlit_ui_renders_upload_and_library` | PASSED | `AppTest` rendered both tabs, metadata table, and extracted page preview with 0 exceptions |
+| Phase 2 regression tests (`test_smoke_phase2.py`, 8 tests) | PASSED | All 8 Phase 2 checks continued passing cleanly |
+
+### 2. Live Streamlit Headless Health Check
+
+Command: `streamlit run app.py --server.headless true --server.address 127.0.0.1 --server.port 8501 --browser.gatherUsageStats false`  
+Result: **PASSED** — `http://127.0.0.1:8501/_stcore/health` returned `200 ok`.
