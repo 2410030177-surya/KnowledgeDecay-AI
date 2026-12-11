@@ -13,6 +13,7 @@ from src.ingestion.validators import (
     ALLOWED_CATEGORIES,
     DocumentMetadataInput,
 )
+from ui.pages_llm import render_llm_test_tab
 from ui.pages_search import render_search_tab
 
 
@@ -217,12 +218,17 @@ def _render_library_tab(repository: DocumentRepository) -> None:
 
 
 def render_ingestion_page(settings: Settings) -> None:
-    """Initialize SQLite repository and render upload, library, and search tabs."""
+    """Initialize SQLite repository and render ingestion, search, and local AI test tabs."""
     repository = DocumentRepository(settings.sqlite_db_path)
     service = IngestionService(settings=settings, repository=repository)
 
-    tab_upload, tab_library, tab_search = st.tabs(
-        ["Upload Documents", "Document Library & Preview", "Indexing & Semantic Search"]
+    tab_upload, tab_library, tab_search, tab_llm = st.tabs(
+        [
+            "Upload Documents",
+            "Document Library & Preview",
+            "Indexing & Semantic Search",
+            "Local AI Testing",
+        ]
     )
     with tab_upload:
         _render_upload_tab(settings=settings, service=service, repository=repository)
@@ -230,3 +236,5 @@ def render_ingestion_page(settings: Settings) -> None:
         _render_library_tab(repository=repository)
     with tab_search:
         render_search_tab(settings=settings, repository=repository)
+    with tab_llm:
+        render_llm_test_tab(settings=settings)

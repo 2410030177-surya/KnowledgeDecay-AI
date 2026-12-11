@@ -132,3 +132,35 @@ Executed via isolated benchmark script on 3 synthetic documents (4 chunks):
   3. Query (`24.3 ms`): *"What is the daily food reimbursement limit during work trips?"* -> Rank #1 `0.7800` (`DOC-EXP`, Page 1: `"1. Travel Meals\nDomestic business travel allows up to 45 USD per day for meals."`); Rank #2 `0.6464` (`DOC-LEAVE`, Page 1)
 
 *Note:* Manual browser testing of the Streamlit UI remains deferred by the user and is not claimed as completed.
+
+
+---
+
+## Phase 5 Tests: Local Ollama LLM Integration (`llama3.2:3b`) (Completed — 2026-12-11)
+
+### 1. Automated Test Suite (`tests/test_phase5_llm.py` + Phase 2–4 Regressions)
+
+Command: `.venv\Scripts\python.exe -m pytest`  
+Result: **28 passed in 24.11s** (0 failures, 0 warnings)
+
+| Test | Status | Verified Observation |
+| :--- | :--- | :--- |
+| `test_non_localhost_ollama_url_is_rejected` | PASSED | Non-localhost `ollama_base_url` rejected with `ValueError` |
+| `test_empty_prompt_and_unavailable_service_handling` | PASSED | Mocked offline Ollama and whitespace prompt returned clean error states |
+| `test_missing_model_timeout_and_oom_error_handling` | PASSED | Mocked missing model, `httpx.ReadTimeout`, and memory `ResponseError` handled cleanly |
+| `test_mocked_generation_options_and_embedder_unload` | PASSED | Forwarded `temperature=0.1`, `num_ctx=2048`, `num_predict=256`, `keep_alive="5m"`, unloaded active embedder, and sent `keep_alive=0` on unload |
+| `test_live_ollama_availability_generation_and_unload` | PASSED | Connected to `127.0.0.1:11434`, verified `llama3.2:3b`, generated live response, and unloaded cleanly |
+| `test_streamlit_local_ai_tab_renders` | PASSED | `AppTest` rendered all 4 tabs including explicit non-RAG `Local AI Testing` notice |
+| Phase 2–4 regression tests (22 tests) | PASSED | All 8 Phase 2, 8 Phase 3, and 6 Phase 4 tests passed |
+
+### 2. Measured Cold-Start vs. Warm Latency, RAM & VRAM (`llama3.2:3b`, `num_ctx=2048`)
+
+- **Unloaded Baseline:** System RAM `9,475.1 MB` used / `2,520.8 MB` avail; GPU VRAM `0 MiB / 4,096 MiB` (`0%`)
+- **Cold Load + Generation (`"Explain why tracking effective dates..."`, 41 prompt tokens, 65 output tokens):**
+  - Latency: **`6.24 s`**
+  - `ollama ps`: `2.3 GB` footprint, **`100% GPU`**, `context=2048`, `runner=llamacpp`
+  - `nvidia-smi`: **`2,303 MiB / 4,096 MiB`** VRAM (`97%` GPU utilization)
+  - System RAM: `10,212.0 MB` used / `1,783.9 MB` avail (`+736.9 MB` RAM delta)
+- **Warm Generation #1 (`"What is the difference between semantic similarity..."`, 40 in / 69 out):** **`5.33 s`**
+- **Warm Generation #2 (`"List two benefits of running an LLM locally..."`, 45 in / 161 out):** **`3.35 s`** (`2,303 MiB / 4,096 MiB` VRAM, `96%` GPU)
+- **Post-Unload (`keep_alive=0`):** System RAM `9,572.4 MB` used / `2,423.5 MB` avail; GPU VRAM **`0 MiB / 4,096 MiB`** (`0%`)

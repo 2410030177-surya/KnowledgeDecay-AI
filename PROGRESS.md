@@ -25,7 +25,13 @@
   - [x] Implemented `src/embeddings/vector_store.py` (`faiss.IndexIDMap2(IndexFlatIP(384))`, persistence, consistency verification, duplicate-index guard, delete/reindex sync, rebuild).
   - [x] Extended Streamlit UI (`ui/pages_search.py`, `.streamlit/config.toml` aligning 25 MB upload limit across frontend & backend).
   - [x] Verified 22/22 `pytest` tests (`21.30s`), measured RAM/latency/search examples, and created `PHASE_4_REPORT.md`. *(Awaiting user approval before commit or Phase 5; manual browser testing of Phase 3/4 UI remains deferred by user)*
-- [ ] **Phase 5:** Semantic similarity & duplicate detection engine.
+- [x] **Phase 5: Local LLM Integration (Ollama + Llama 3.2 3B)**
+  - [x] Verified Ollama `0.40.21` and local `llama3.2:3b` (`127.0.0.1:11434`, no additional downloads).
+  - [x] Updated `config/settings.py` & `.env.example` with configurable `temperature=0.1`, `num_ctx=2048`, `max_tokens=256`, `timeout=120.0`, `keep_alive="5m"`.
+  - [x] Implemented `src/rag/llm_client.py` (`LocalLLMClient`: localhost guard, service/model checks, generation, error/timeout/OOM handling, embedder unloading, `unload_model()`).
+  - [x] Added clearly labeled `Local AI Testing` tab (`ui/pages_llm.py`) to Streamlit.
+  - [x] Added mocked error tests + live Ollama tests (`tests/test_phase5_llm.py`) — 28/28 tests passed (`24.11s`), cold/warm latency and RAM/VRAM measured, `PHASE_5_REPORT.md` created. *(Awaiting user approval before commit or Phase 6)*
+- [ ] **Phase 6:** Semantic similarity & duplicate detection engine.
 - [ ] **Phase 6:** CPU embedding pipeline (`BAAI/bge-small-en-v1.5`) & persistent FAISS index.
 - [ ] **Phase 7:** Semantic similarity & duplicate detection engine.
 - [ ] **Phase 8:** Outdated information, version & effective-date decay detector.

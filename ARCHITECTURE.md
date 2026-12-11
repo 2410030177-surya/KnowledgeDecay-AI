@@ -5,9 +5,9 @@
 The verified target machine has **12 GB system RAM** (~2.45 GB free during baseline inspection) and an **NVIDIA RTX 2050 with 4 GB VRAM**. Running PyTorch embeddings, DeBERTa NLI, and Llama 3.2 3B simultaneously on the GPU would exceed 4 GB VRAM and trigger OOM or heavy Windows paging.
 
 **Decision:**
-- **GPU (RTX 2050, 4 GB VRAM):** Reserved primarily for **Ollama** running `llama3.2:3b` (4-bit quantized, ~2.0 GB weights) with an initial `num_ctx=4096` (reducible if needed) and automatic CPU fallback.
+- **GPU (RTX 2050, 4 GB VRAM):** Reserved primarily for **Ollama** running `llama3.2:3b` (4-bit quantized, ~1.93 GB weights). Measured Phase 5 testing showed that using `num_ctx=2048` (with `temperature=0.1`, `max_tokens=256`) keeps the runtime at `2.3 GB` and fits **100% on GPU** (`2,303 MiB / 4,096 MiB` VRAM), whereas `num_ctx=4096` spilled 20% to CPU.
 - **CPU (i5-12450HX, 8 cores / 12 threads):** Dedicated to **PyTorch CPU-only** running `BAAI/bge-small-en-v1.5` (384-dim embeddings) and `cross-encoder/nli-deberta-v3-small` (NLI classification).
-- **Lazy Loading:** Models are loaded on demand and released/not kept simultaneously resident when performing batch analysis vs. RAG generation.
+- **Lazy Loading & Mutual Exclusion:** Models are loaded on demand; `LocalLLMClient.generate()` explicitly unloads `LocalEmbedder` if loaded in RAM before running Ollama inference, and supports `unload_model()` (`keep_alive=0`).
 
 ## 2. Technology Stack Decisions
 

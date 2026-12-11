@@ -1,4 +1,4 @@
-"""KnowledgeDecay AI — Streamlit Entry Point (Phase 4: Chunking, Embeddings & FAISS Search)."""
+"""KnowledgeDecay AI — Streamlit Entry Point (Phase 5: Local Ollama LLM Integration)."""
 
 import streamlit as st
 

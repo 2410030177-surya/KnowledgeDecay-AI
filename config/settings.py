@@ -32,7 +32,11 @@ class Settings(BaseSettings):
     ollama_base_url: str = "http://127.0.0.1:11434"
     ollama_model: str = "llama3.2:3b"
     ollama_fallback_model: str = "llama3.2:1b"
-    ollama_num_ctx: int = 4096
+    ollama_temperature: float = 0.1
+    ollama_num_ctx: int = 2048
+    ollama_max_tokens: int = 256
+    ollama_timeout_seconds: float = 120.0
+    ollama_keep_alive: str = "5m"
 
     # Local Hugging Face models (CPU inference)
     embedding_model_id: str = "BAAI/bge-small-en-v1.5"

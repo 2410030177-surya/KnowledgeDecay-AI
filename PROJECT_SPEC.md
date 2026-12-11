@@ -35,6 +35,10 @@ Build a privacy-focused, fully local AI application that detects outdated, contr
 8. **Human Approval Workflow & Dashboard**
    - Streamlit dashboard displaying knowledge health metrics, conflict queues, Temporal vs. Basic RAG comparisons, and Plotly impact graphs.
    - Human-in-the-loop approve/reject/edit actions recorded in SQLite audit logs.
+- **Local Generative LLM (`src/rag/llm_client.py`):** *(Implemented in Phase 5)*
+  - Wraps local Ollama (`127.0.0.1:11434`) running `llama3.2:3b` (`temperature=0.1`, `num_ctx=2048`, `num_predict=256`, `timeout=120s`, `keep_alive="5m"`).
+  - Enforces localhost-only URLs, unloads CPU embeddings before LLM calls when loaded, handles offline/missing-model/timeout/memory errors gracefully, and supports explicit `keep_alive=0` unloading.
+  - Includes a clearly labeled non-RAG `Local AI Testing` tab (`ui/pages_llm.py`) in Streamlit.
 9. **Evaluation & Benchmarking**
    - Measure detection accuracy (`scikit-learn` precision, recall, F1) on synthetic labeled documents.
    - Never fabricate accuracy scores, benchmarks, or test outputs.
