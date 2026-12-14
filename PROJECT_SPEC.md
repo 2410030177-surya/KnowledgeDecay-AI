@@ -24,8 +24,8 @@ Build a privacy-focused, fully local AI application that detects outdated, contr
 4. **Outdated Information Detection**
    - Flag expired effective dates, superseded document versions, and draft/unapproved documents conflicting with approved authoritative policies.
 5. **Basic RAG & Temporal RAG**
-   - Basic RAG: Standard top-K vector similarity retrieval + local LLM answer.
-   - Temporal RAG: Custom Python filtering and re-ranking by effective date, approval status, authority, and scope.
+   - **Basic RAG** *(Implemented in Phase 6)*: `BasicRAGPipeline` (`src/rag/basic_rag.py`) retrieves top-K chunks (`rag_top_k=3`, `rag_min_similarity=0.55`) via FAISS + SQLite, unloads `LocalEmbedder`, builds a conservative-budget prompt (`rag_max_context_tokens=1200` within `num_ctx=2048`) with `<<<DOCUMENT_EVIDENCE>>>` delimiters, generates grounded answers via `llama3.2:3b`, validates `[S#]` citation existence (with 1 retry and safe abstention), reports conflicting passages side-by-side, and returns an explicit insufficient-evidence message when evidence is absent. Exposed via `Ask Your Documents (Basic RAG)` (`ui/pages_rag.py`).
+   - **Temporal RAG** *(Scheduled for later phase)*: Custom Python filtering and re-ranking by effective date, approval status, authority, and scope.
 6. **Graph-Based Change Impact Analysis**
    - Build a `NetworkX` graph of documents, claims, and relationships (`supersedes`, `references`, `contradicts`, `duplicates`) to compute blast-radius impact.
 7. **AI-Generated Corrections with Citation Validation**

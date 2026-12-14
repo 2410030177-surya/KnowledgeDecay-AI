@@ -25,8 +25,8 @@ The verified target machine has **12 GB system RAM** (~2.45 GB free during basel
 
 - **Semantic Similarity Is Only a Candidate Filter:** High cosine similarity does not imply duplication or contradiction. Candidate pairs are further evaluated using text hashing, metadata comparison (version, effective date, authority, scope), and NLI entailment/contradiction scores.
 - **Temporal & Scope Preservation:** Historical documents and scope-specific exceptions (e.g., regional vs. global policies) are preserved rather than blindly overwritten.
-- **Grounded Generation & Citation Validation:** Prompts enforce strict context-only answering, programmatic post-checks verify cited chunk IDs exist in retrieved evidence, and insufficient evidence returns an explicit uncertainty response.
-- **Untrusted Document Boundary:** Uploaded PDF/TXT content is parsed strictly as plain text data and wrapped in clear data delimiters in LLM prompts so embedded instructions cannot override system rules.
+- **Grounded Generation & Citation Validation:** Prompts enforce strict context-only answering (`<<<DOCUMENT_EVIDENCE>>>` passive-data framing) within a conservative `1200`-token context budget (`num_ctx=2048`), programmatic post-checks verify cited `[S#]` labels exist in retrieved evidence (retrying once or abstaining safely on invalid labels), and insufficient evidence returns an explicit abstention response. Note: syntactic label validation confirms label existence, not semantic entailment.
+- **Untrusted Document Boundary:** Uploaded PDF/TXT content is parsed strictly as plain text data and wrapped in clear data delimiters (`<<<DOCUMENT_EVIDENCE>>>`) so embedded prompt-injection instructions cannot override system rules.
 
 ## 4. Phase 3–4 Storage, Chunking & Vector Index Layout (C Drive Only)
 

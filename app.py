@@ -1,4 +1,4 @@
-"""KnowledgeDecay AI — Streamlit Entry Point (Phase 5: Local Ollama LLM Integration)."""
+"""KnowledgeDecay AI — Streamlit Entry Point (Phase 6: Basic RAG Pipeline)."""
 
 import streamlit as st
 

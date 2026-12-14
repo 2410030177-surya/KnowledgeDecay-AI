@@ -54,6 +54,11 @@ class Settings(BaseSettings):
     chunk_overlap: int = 100
     default_top_k: int = 5
 
+    # Basic RAG defaults (Phase 6)
+    rag_top_k: int = 3
+    rag_min_similarity: float = 0.55
+    rag_max_context_tokens: int = 1200
+
     # Ingestion & upload limits (C drive only; kept consistent with .streamlit/config.toml)
     max_upload_size_mb: int = 25
     allowed_extensions: tuple[str, ...] = (".pdf", ".txt")

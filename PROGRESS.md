@@ -31,8 +31,12 @@
   - [x] Implemented `src/rag/llm_client.py` (`LocalLLMClient`: localhost guard, service/model checks, generation, error/timeout/OOM handling, embedder unloading, `unload_model()`).
   - [x] Added clearly labeled `Local AI Testing` tab (`ui/pages_llm.py`) to Streamlit.
   - [x] Added mocked error tests + live Ollama tests (`tests/test_phase5_llm.py`) — 28/28 tests passed (`24.11s`), cold/warm latency and RAM/VRAM measured, `PHASE_5_REPORT.md` created. *(Awaiting user approval before commit or Phase 6)*
-- [ ] **Phase 6:** Semantic similarity & duplicate detection engine.
-- [ ] **Phase 6:** CPU embedding pipeline (`BAAI/bge-small-en-v1.5`) & persistent FAISS index.
+- [x] **Phase 6: Basic RAG Pipeline with Grounded Source Citations**
+  - [x] Investigated C-drive storage (`WORKSPACE_MB=1377.96`, AI caches unchanged, `66.40 GB` free at start / `64.73 GB` free after tests).
+  - [x] Added configurable Basic RAG defaults (`rag_top_k=3`, `rag_min_similarity=0.55`, `rag_max_context_tokens=1200`) to `config/settings.py` and `.env.example`.
+  - [x] Implemented `BasicRAGPipeline` (`src/rag/basic_rag.py`) reusing `FaissVectorStore`, `LocalEmbedder`, and `LocalLLMClient` with conservative token budgeting, `<question>`/`<retrieved_sources>` separation, `sanitize_passage_for_prompt` heuristic instruction-override filtering (preserving raw docs), `[S#]` citation validation + 1-retry abstention, conflict reporting, and insufficient-evidence handling.
+  - [x] Added clearly labeled `Ask Your Documents (Basic RAG)` tab (`ui/pages_rag.py`) to Streamlit.
+  - [x] Restored mixed-corpus and strict supervisor injection tests (`tests/test_phase6_rag.py`), verified 38/38 `pytest` tests (`124.82s`), measured latency/RAM/VRAM, and updated `PHASE_6_REPORT.md`. *(Awaiting user approval before commit or Phase 7)*
 - [ ] **Phase 7:** Semantic similarity & duplicate detection engine.
 - [ ] **Phase 8:** Outdated information, version & effective-date decay detector.
 - [ ] **Phase 9:** NLI contradiction detection engine (`cross-encoder/nli-deberta-v3-small`).

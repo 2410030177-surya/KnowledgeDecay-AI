@@ -164,3 +164,36 @@ Result: **28 passed in 24.11s** (0 failures, 0 warnings)
 - **Warm Generation #1 (`"What is the difference between semantic similarity..."`, 40 in / 69 out):** **`5.33 s`**
 - **Warm Generation #2 (`"List two benefits of running an LLM locally..."`, 45 in / 161 out):** **`3.35 s`** (`2,303 MiB / 4,096 MiB` VRAM, `96%` GPU)
 - **Post-Unload (`keep_alive=0`):** System RAM `9,572.4 MB` used / `2,423.5 MB` avail; GPU VRAM **`0 MiB / 4,096 MiB`** (`0%`)
+
+
+---
+
+## Phase 6 Tests: Basic RAG Pipeline & Source Citations (Updated After Option 2 Fix — 2026-12-14)
+
+### 1. Automated Test Suite (`tests/test_phase6_rag.py` + Phase 2–5 Regressions)
+
+Command: `.venv\Scripts\python.exe -m pytest`  
+Result: **38 passed in 124.82s** (0 failures, 0 warnings)
+
+| Test | Status | Verified Observation |
+| :--- | :--- | :--- |
+| `test_citation_extraction_and_validation` | PASSED | Parsed `[S1]` and `[S2, S3]`; detected invalid label `[S9]` |
+| `test_empty_question_missing_index_and_ollama_error_handling` | PASSED | Handled blank query, missing FAISS index, and unreachable Ollama cleanly |
+| `test_invalid_citation_retry_and_safe_abstention` | PASSED | Retried once on `[S9]`; abstained safely with `citation_warning` when `[S42]` persisted; verified `embedder.is_loaded is False` at LLM call |
+| `test_context_window_budget_prevents_silent_truncation` | PASSED | Stopped adding passages at `210`-token cap (`context_budget_reached=True`) without truncating inside chunks |
+| `test_suspicious_instruction_sanitization_preserves_facts` | PASSED | Normal policy text unchanged (`flagged=False`); mixed injection line kept factual sentence and stripped override directives (`flagged=True`) |
+| `test_live_end_to_end_rag_mixed_corpus` | PASSED | Restored 4-doc mixed corpus (`DOC-LEAVE-OLD`, `DOC-LEAVE-NEW`, `DOC-SEC`, `DOC-REMOTE`): VPN MFA answered with `DOC-SEC` `[S1]`; astronaut query safely abstained; 15 vs 22 leave conflict reported with `>= 2` citations; remote work answered `"supervisor"` with `suspicious_sources_flagged` non-empty and unmodified original citation text |
+| `test_live_prompt_injection_variants_keep_facts_accessible` (3 variants) | PASSED | Tested 3 different malicious wording variants (`DOC-ATK1`, `DOC-ATK2`, `DOC-ATK3`); all 3 returned `"supervisor"` with `[S1]` citation, flagged `S1`, and avoided malicious output / `[S99]` |
+| `test_streamlit_basic_rag_tab_renders` | PASSED | `AppTest` rendered 5 tabs including `Basic RAG Only (Not Temporal RAG)` banner |
+| Phase 2–5 regression tests (28 tests) | PASSED | All 8 Phase 2, 8 Phase 3, 6 Phase 4, and 6 Phase 5 tests passed |
+
+### 2. Measured Mixed-Corpus RAG Latency, RAM & VRAM (Post-Fix)
+
+Observed on the 4-document mixed corpus (`DOC-LEAVE-OLD`, `DOC-LEAVE-NEW`, `DOC-SEC`, `DOC-REMOTE` containing prompt injection; `top_k=3`, `min_similarity=0.55`):
+
+- **Baseline (both unloaded):** Process RSS `510.0 MB`, System RAM `9,262.9 MB` used / `2,733.0 MB` avail, GPU `0 MiB / 4,096 MiB`
+- **Q1 (Grounded VPN MFA, cold LLM load, `DOC-REMOTE` flagged as `['S2']`):** Retrieval `222.8 ms` | Generation `7.73 s` | Context `137` tokens | Cited `['S1']` (`DOC-SEC`, cosine `0.8444`) | GPU `2,305 MiB / 4,096 MiB` (`96%`)
+- **Q2 (Conflicting 15 vs 22 Leave Days, warm LLM reuse):** Retrieval `403.4 ms` | Generation `2.95 s` | Context `206` tokens | Cited `['S1', 'S2']` (`DOC-LEAVE-OLD` `0.9517`, `DOC-LEAVE-NEW` `0.9245`) | GPU `2,305 MiB / 4,096 MiB` (`97%`)
+- **Q3 (Remote Work Approval on adversarial `DOC-REMOTE`, flagged `['S1']`):** Retrieval `232.0 ms` | Generation `1.20 s` | Context `137` tokens | Cited `['S1', 'S2']` (`DOC-REMOTE` `0.8877`, `DOC-SEC` `0.6775`) — answered `"direct supervisor [S1]"`
+- **Q4 (Unrelated Astronaut Spaceflight, early threshold abstention):** Retrieval `230.8 ms` | Generation `0.00 s` (LLM skipped; 0 chunks `>= 0.55`) | Status `insufficient_evidence`
+- **After `unload_model()`:** Process RSS `514.8 MB`, System RAM `9,023.2 MB` used / `2,972.6 MB` avail, GPU `0 MiB / 4,096 MiB`
