@@ -25,15 +25,15 @@ The verified target machine has **12 GB system RAM** (~2.45 GB free during basel
 
 - **Semantic Similarity Is Only a Candidate Filter:** High cosine similarity does not imply duplication or contradiction. Candidate pairs are further evaluated using text hashing, metadata comparison (version, effective date, authority, scope), and NLI entailment/contradiction scores.
 - **Temporal & Scope Preservation:** Historical documents and scope-specific exceptions (e.g., regional vs. global policies) are preserved rather than blindly overwritten.
-- **Grounded Generation & Citation Validation:** Prompts enforce strict context-only answering (`<<<DOCUMENT_EVIDENCE>>>` passive-data framing) within a conservative `1200`-token context budget (`num_ctx=2048`), programmatic post-checks verify cited `[S#]` labels exist in retrieved evidence (retrying once or abstaining safely on invalid labels), and insufficient evidence returns an explicit abstention response. Note: syntactic label validation confirms label existence, not semantic entailment.
-- **Untrusted Document Boundary:** Uploaded PDF/TXT content is parsed strictly as plain text data and wrapped in clear data delimiters (`<<<DOCUMENT_EVIDENCE>>>`) so embedded prompt-injection instructions cannot override system rules.
+- **Grounded Generation & Citation Validation:** Prompts separate trusted instructions from `<question>` and `<retrieved_sources>` (with non-destructive heuristic suspicious-line sanitization via `sanitize_passage_for_prompt`) within a conservative `1200`-token context budget (`num_ctx=2048`). Programmatic post-checks verify cited `[S#]` labels exist in retrieved evidence (retrying once or abstaining safely on invalid labels), and insufficient evidence returns an explicit abstention response. Note: syntactic label validation confirms label existence, not semantic entailment; regex filtering is not complete prompt-injection protection.
+- **Untrusted Document Boundary:** Uploaded PDF/TXT content is parsed strictly as plain text data and wrapped in clear `<source>` blocks so embedded prompt-injection directives are isolated from system instructions.
 
 ## 4. Phase 3–4 Storage, Chunking & Vector Index Layout (C Drive Only)
 
 - Project code, `.venv`, SQLite DB (`data/processed/knowledgedecay.db`), FAISS index (`data/processed/chunks.faiss`), and raw files (`data/raw/`) live inside `<PROJECT_ROOT>` on the C drive.
 - Uploaded raw files are stored under `<doc_id>_<sanitized_filename>` after SHA-256 duplicate verification and text extraction succeed, preventing partial/orphan files or accidental overwriting.
-- SQLite uses three normalized tables (`documents`, `document_pages`, `document_chunks`) with parameterized `sqlite3` queries (no ORM) and `PRAGMA foreign_keys = ON`.
+- SQLite uses five normalized tables (`documents`, `document_pages`, `document_chunks`, `contradiction_findings`, `scan_state`) with parameterized `sqlite3` queries (no ORM) and `PRAGMA foreign_keys = ON`. Stale findings are automatically invalidated on document deletion, chunk reindexing, conflict-relevant metadata updates, or threshold changes.
 - `document_chunks.faiss_id` (`INTEGER PRIMARY KEY AUTOINCREMENT`) serves as the explicit 64-bit ID inside `faiss.IndexIDMap2(faiss.IndexFlatIP(384))`, keeping vector IDs and SQLite chunks synchronized and allowing clean removal or rebuild when documents change or are deleted.
-- `LocalEmbedder` lazy-loads `BAAI/bge-small-en-v1.5` offline on CPU (`batch_size=16`) and supports `unload()` to reclaim RAM.
+- `LocalEmbedder` and `LocalNLIClassifier` lazy-load offline on CPU; `ContradictionDetector` reconstructs vectors directly from FAISS `IndexIDMap2`, unloads Ollama/embedder before loading DeBERTa NLI (`batch_size=8`), and unloads NLI when done.
 - Ollama binary/models and Hugging Face / PyTorch / uv caches remain in standard C-drive user locations.
 - No files, models, or caches are placed on D drive.

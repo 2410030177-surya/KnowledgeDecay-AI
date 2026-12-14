@@ -37,7 +37,12 @@
   - [x] Implemented `BasicRAGPipeline` (`src/rag/basic_rag.py`) reusing `FaissVectorStore`, `LocalEmbedder`, and `LocalLLMClient` with conservative token budgeting, `<question>`/`<retrieved_sources>` separation, `sanitize_passage_for_prompt` heuristic instruction-override filtering (preserving raw docs), `[S#]` citation validation + 1-retry abstention, conflict reporting, and insufficient-evidence handling.
   - [x] Added clearly labeled `Ask Your Documents (Basic RAG)` tab (`ui/pages_rag.py`) to Streamlit.
   - [x] Restored mixed-corpus and strict supervisor injection tests (`tests/test_phase6_rag.py`), verified 38/38 `pytest` tests (`124.82s`), measured latency/RAM/VRAM, and updated `PHASE_6_REPORT.md`. *(Awaiting user approval before commit or Phase 7)*
-- [ ] **Phase 7:** Semantic similarity & duplicate detection engine.
+- [x] **Phase 7: NLI-Based Contradiction Detection**
+  - [x] Verified offline `cross-encoder/nli-deberta-v3-small` cache and config `id2label` (`{0: 'contradiction', 1: 'entailment', 2: 'neutral'}`).
+  - [x] Extended `config/settings.py`, `.env.example`, `src/db/schema.py`, and `src/db/repository.py` with `contradiction_findings` table (`pair_key` deduplication, `ON DELETE CASCADE` stale cleanup).
+  - [x] Implemented `src/analysis/nli_classifier.py` (`LocalNLIClassifier`: CPU offline lazy load, softmax probs, bidirectional conflict selector, `unload()`) and `src/analysis/contradiction_detector.py` (`ContradictionDetector`: FAISS cross-doc candidate selection + scope/date/status guards).
+  - [x] Added `Contradiction Detection` tab (`ui/pages_contradictions.py`) with side-by-side comparison and human-review disclaimers.
+  - [x] Verified 44/44 `pytest` tests, measured CPU RAM & latency, documented real false-positive limitations, and created `PHASE_7_REPORT.md`. *(Awaiting user approval before commit or Phase 8)*
 - [ ] **Phase 8:** Outdated information, version & effective-date decay detector.
 - [ ] **Phase 9:** NLI contradiction detection engine (`cross-encoder/nli-deberta-v3-small`).
 - [ ] **Phase 10:** NetworkX graph-based change impact analysis.

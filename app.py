@@ -1,4 +1,4 @@
-"""KnowledgeDecay AI — Streamlit Entry Point (Phase 6: Basic RAG Pipeline)."""
+"""KnowledgeDecay AI — Streamlit Entry Point (Phase 7: NLI Contradiction Detection)."""
 
 import streamlit as st
 

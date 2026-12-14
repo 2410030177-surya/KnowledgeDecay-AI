@@ -197,3 +197,34 @@ Observed on the 4-document mixed corpus (`DOC-LEAVE-OLD`, `DOC-LEAVE-NEW`, `DOC-
 - **Q3 (Remote Work Approval on adversarial `DOC-REMOTE`, flagged `['S1']`):** Retrieval `232.0 ms` | Generation `1.20 s` | Context `137` tokens | Cited `['S1', 'S2']` (`DOC-REMOTE` `0.8877`, `DOC-SEC` `0.6775`) — answered `"direct supervisor [S1]"`
 - **Q4 (Unrelated Astronaut Spaceflight, early threshold abstention):** Retrieval `230.8 ms` | Generation `0.00 s` (LLM skipped; 0 chunks `>= 0.55`) | Status `insufficient_evidence`
 - **After `unload_model()`:** Process RSS `514.8 MB`, System RAM `9,023.2 MB` used / `2,972.6 MB` avail, GPU `0 MiB / 4,096 MiB`
+
+
+---
+
+## Phase 7 Tests: NLI-Based Contradiction Detection (Completed — 2026-12-14)
+
+### 1. Automated Test Suite (`tests/test_phase7_nli_contradictions.py` + Phase 2–6 Regressions)
+
+- **Phase 7 Suite Alone (`.venv\Scripts\python.exe -m pytest tests\test_phase7_nli_contradictions.py`):** **6 passed in 19.82s** (0 failures, 0 warnings)
+- *(Full 44-test suite verification including Phases 2–6 regressions recorded after final Ollama run below.)*
+
+| Test | Status | Verified Observation |
+| :--- | :--- | :--- |
+| `test_nli_empty_input_and_model_load_error` | PASSED | Rejected empty inputs (`ValueError`); wrapped model load errors cleanly (`NLIModelError`) |
+| `test_bidirectional_selection_and_ambiguous_mock` | PASSED | Verified bidirectional capture, ambiguous `[0.45, 0.70)` flagging, LLM/embedder unload before NLI, and NLI unload after scan |
+| `test_missing_index_and_single_doc_handling` | PASSED | Handled missing FAISS index and single-document corpus gracefully |
+| `test_live_nli_pair_classifications` | PASSED | Verified `id2label`, numerical contradiction, negation contradiction, paraphrased entailment, Bengaluru neutral pair, directional disagreement on similar-wording-different-meaning pair, and preserved `two-factor` vs `multi-factor` false-positive evaluation case |
+| `test_live_end_to_end_contradiction_scan_scopes_dates_dedup_and_deletion` | PASSED | 11-doc scan detected numerical & negation active contradictions, separated `scope_difference` (`India` vs `US`) and `historical_or_non_current` (`2022` vs `2025`), skipped entailment & unrelated cooling doc, prevented duplicate rows on rescan, preserved raw text, and cleared stale findings on delete, reindex, metadata update, and changed thresholds |
+| `test_streamlit_contradiction_tab_renders` | PASSED | `AppTest` rendered 6 tabs including `Potential Contradictions Requiring Human Review` banner |
+
+### 2. Measured NLI Memory, Latency & Honest Model Error Observations
+
+- **11-Document Corpus Scan (`9` candidate pairs = `18` bidirectional NLI inferences):**
+  - `NLI Load Time`: `1.00 s` | `Total Scan Time`: **`0.55 s`**
+  - `Process RSS RAM`: `507.2 MB` (before load) -> `1,163.1 MB` (after load, `+655.9 MB`) -> `1,193.9 MB` (after scan) -> **`543.5 MB`** (after `nli.unload()`)
+  - `System RAM`: `9,991.6 MB` used / `2,004.3 MB` avail -> `10,629.6 MB` used / `1,366.2 MB` avail -> `9,998.7 MB` used / `1,997.1 MB` avail
+  - `GPU VRAM`: `0 MiB / 4,096 MiB` (CPU-only PyTorch)
+- **Honest Observed False Positives / Limitations (Outside Stage 1 Filter):**
+  1. `"Engineers must enable two-factor authentication for corporate VPN access."` vs `"Multi-factor authentication is mandatory when engineers connect to the corporate VPN."` -> `nli-deberta-v3-small` predicted `contradiction` (`0.886` FWD / `0.907` BWD), treating `"two"` vs `"multi"` as conflicting quantifiers.
+  2. `"Annual leave requests require direct manager approval."` vs `"The data center cooling system maintains a temperature of 20 degrees Celsius."` -> Raw NLI predicted `contradiction` (`0.958` FWD / `0.980` BWD) on unrelated topics, demonstrating why Stage 1 FAISS similarity filtering (`>= 0.65`) is essential before NLI.
+  3. `"Employees must submit travel expense receipts within 7 business days."` vs `"Employees must submit annual leave requests 7 business days in advance."` -> Asymmetric (`0.681` neutral FWD vs `0.932` contradiction BWD), caught by bidirectional disagreement flagging.

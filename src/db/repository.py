@@ -51,6 +51,33 @@ class DocumentChunkRecord:
 
 
 @dataclass(frozen=True)
+class ContradictionFindingRecord:
+    """One NLI-detected potential conflict between two chunks from different documents."""
+
+    finding_id: str
+    pair_key: str
+    doc_id_a: str
+    doc_id_b: str
+    chunk_id_a: str
+    chunk_id_b: str
+    page_number_a: int
+    page_number_b: int
+    section_a: str | None
+    section_b: str | None
+    passage_a: str
+    passage_b: str
+    nli_label: str
+    contradiction_prob: float
+    entailment_prob: float
+    neutral_prob: float
+    similarity_score: float
+    conflict_category: str
+    review_reason: str
+    review_status: str
+    detected_at: str
+
+
+@dataclass(frozen=True)
 class DocumentRecord:
     """Complete document metadata and extracted text stored in SQLite."""
 
@@ -85,6 +112,18 @@ UPDATABLE_METADATA_COLUMNS = frozenset(
         "effective_end_date",
         "approval_status",
         "source_authority",
+        "applicable_scope",
+        "superseded_doc_id",
+    }
+)
+
+
+# Metadata columns whose change invalidates previously scanned contradiction categories.
+CONFLICT_RELEVANT_METADATA_COLUMNS = frozenset(
+    {
+        "effective_start_date",
+        "effective_end_date",
+        "approval_status",
         "applicable_scope",
         "superseded_doc_id",
     }
@@ -258,6 +297,12 @@ class DocumentRepository:
 
         with get_connection(self.db_path) as conn:
             conn.execute(f"UPDATE documents SET {assignments} WHERE doc_id = ?", values)
+            # Clear stale contradiction findings whenever conflict-relevant metadata changes.
+            if set(updates.keys()) & CONFLICT_RELEVANT_METADATA_COLUMNS:
+                conn.execute(
+                    "DELETE FROM contradiction_findings WHERE doc_id_a = ? OR doc_id_b = ?",
+                    (doc_id, doc_id),
+                )
         return True
 
     def delete_document(self, doc_id: str) -> bool:
@@ -410,3 +455,136 @@ class DocumentRepository:
             "indexed_chunks": int(indexed_chunks),
             "unindexed_chunks": int(total_chunks - indexed_chunks),
         }
+
+    def get_all_indexed_chunks_with_docs(self) -> list[dict[str, Any]]:
+        """Return all indexed chunks joined with parent document metadata."""
+        with get_connection(self.db_path) as conn:
+            rows = conn.execute(
+                """
+                SELECT c.faiss_id, c.chunk_id, c.doc_id, c.page_number, c.section_heading,
+                       c.chunk_index, c.chunk_text, c.char_count,
+                       d.title AS doc_title, d.category, d.version, d.approval_status,
+                       d.effective_start_date, d.effective_end_date,
+                       d.source_authority, d.applicable_scope, d.superseded_doc_id
+                FROM document_chunks c
+                INNER JOIN documents d ON c.doc_id = d.doc_id
+                WHERE c.indexed_at IS NOT NULL
+                ORDER BY c.faiss_id ASC
+                """
+            ).fetchall()
+        return [dict(row) for row in rows]
+
+    def get_existing_finding_pair_keys(self) -> set[str]:
+        """Return canonical pair_keys already stored in contradiction_findings."""
+        with get_connection(self.db_path) as conn:
+            rows = conn.execute("SELECT pair_key FROM contradiction_findings").fetchall()
+        return {str(row["pair_key"]) for row in rows}
+
+    def save_contradiction_findings(self, findings: list[ContradictionFindingRecord]) -> int:
+        """Insert new contradiction findings without duplicating existing pair_keys."""
+        if not findings:
+            return 0
+        insert_sql = """
+            INSERT OR IGNORE INTO contradiction_findings (
+                finding_id, pair_key, doc_id_a, doc_id_b, chunk_id_a, chunk_id_b,
+                page_number_a, page_number_b, section_a, section_b,
+                passage_a, passage_b, nli_label, contradiction_prob,
+                entailment_prob, neutral_prob, similarity_score,
+                conflict_category, review_reason, review_status, detected_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        """
+        inserted = 0
+        with get_connection(self.db_path) as conn:
+            for item in findings:
+                cur = conn.execute(
+                    insert_sql,
+                    (
+                        item.finding_id,
+                        item.pair_key,
+                        item.doc_id_a,
+                        item.doc_id_b,
+                        item.chunk_id_a,
+                        item.chunk_id_b,
+                        item.page_number_a,
+                        item.page_number_b,
+                        item.section_a,
+                        item.section_b,
+                        item.passage_a,
+                        item.passage_b,
+                        item.nli_label,
+                        item.contradiction_prob,
+                        item.entailment_prob,
+                        item.neutral_prob,
+                        item.similarity_score,
+                        item.conflict_category,
+                        item.review_reason,
+                        item.review_status,
+                        item.detected_at,
+                    ),
+                )
+                if cur.rowcount > 0:
+                    inserted += 1
+        return inserted
+
+    def list_contradiction_findings(
+        self,
+        review_status: str | None = None,
+        conflict_category: str | None = None,
+    ) -> list[dict[str, Any]]:
+        """List stored contradiction findings joined with both document titles and metadata."""
+        query = """
+            SELECT f.*,
+                   da.title AS doc_title_a, da.version AS version_a,
+                   da.approval_status AS status_a, da.applicable_scope AS scope_a,
+                   da.effective_start_date AS start_date_a, da.effective_end_date AS end_date_a,
+                   db.title AS doc_title_b, db.version AS version_b,
+                   db.approval_status AS status_b, db.applicable_scope AS scope_b,
+                   db.effective_start_date AS start_date_b, db.effective_end_date AS end_date_b
+            FROM contradiction_findings f
+            INNER JOIN documents da ON f.doc_id_a = da.doc_id
+            INNER JOIN documents db ON f.doc_id_b = db.doc_id
+        """
+        clauses: list[str] = []
+        params: list[Any] = []
+        if review_status:
+            clauses.append("f.review_status = ?")
+            params.append(review_status)
+        if conflict_category:
+            clauses.append("f.conflict_category = ?")
+            params.append(conflict_category)
+        if clauses:
+            query += " WHERE " + " AND ".join(clauses)
+        query += " ORDER BY f.contradiction_prob DESC, f.detected_at DESC"
+
+        with get_connection(self.db_path) as conn:
+            rows = conn.execute(query, params).fetchall()
+        return [dict(row) for row in rows]
+
+    def clear_contradiction_findings(self) -> int:
+        """Delete all rows in contradiction_findings (used when explicitly rebuilding scans)."""
+        with get_connection(self.db_path) as conn:
+            cur = conn.execute("DELETE FROM contradiction_findings")
+            return int(cur.rowcount)
+
+    def get_scan_state(self, state_key: str) -> str | None:
+        """Retrieve a persisted scan configuration string from scan_state."""
+        with get_connection(self.db_path) as conn:
+            row = conn.execute(
+                "SELECT state_value FROM scan_state WHERE state_key = ?",
+                (state_key,),
+            ).fetchone()
+        return str(row["state_value"]) if row is not None else None
+
+    def set_scan_state(self, state_key: str, state_value: str, updated_at: str) -> None:
+        """Persist or update a scan configuration string in scan_state."""
+        with get_connection(self.db_path) as conn:
+            conn.execute(
+                """
+                INSERT INTO scan_state (state_key, state_value, updated_at)
+                VALUES (?, ?, ?)
+                ON CONFLICT(state_key) DO UPDATE SET
+                    state_value = excluded.state_value,
+                    updated_at = excluded.updated_at
+                """,
+                (state_key, state_value, updated_at),
+            )

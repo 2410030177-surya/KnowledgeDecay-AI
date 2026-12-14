@@ -18,9 +18,10 @@ Build a privacy-focused, fully local AI application that detects outdated, contr
    - Support natural-language semantic search returning top-K chunks with raw cosine similarity scores (never presented as accuracy/confidence percentages) and source citations.
    - Enforce consistent `25 MB` per-file upload limit across `.streamlit/config.toml` and backend `Settings`.
    - *(Upcoming in Phase 5+)* Near-duplicate clustering and full duplicate detection workflows.
-3. **NLI Contradiction Detection**
-   - Pre-filter candidate pairs via vector similarity before running `cross-encoder/nli-deberta-v3-small`.
-   - Distinguish genuine active contradictions from superseded versions, historical records, and legitimate scope/policy exceptions.
+3. **NLI Contradiction Detection** *(Implemented in Phase 7)*
+   - Pre-filter cross-document candidate pairs via FAISS vector similarity (`nli_candidate_min_similarity=0.65`, `nli_max_candidates_per_chunk=3`) before running `cross-encoder/nli-deberta-v3-small` offline on CPU (`nli_batch_size=8`), reading `id2label` directly from model config.
+   - Evaluate bidirectional `(A->B, B->A)` NLI predictions (`nli_contradiction_threshold=0.70`, `nli_ambiguous_threshold=0.45`), flagging directional disagreements as `ambiguous_conflict`.
+   - Distinguish potential active contradictions (`potential_contradiction`) from superseded/non-approved/disjoint-date records (`historical_or_non_current`) and separate applicable scopes (`scope_difference`), storing deduplicated findings in SQLite `contradiction_findings` with cascade cleanup. Exposed via `Contradiction Detection` tab (`ui/pages_contradictions.py`).
 4. **Outdated Information Detection**
    - Flag expired effective dates, superseded document versions, and draft/unapproved documents conflicting with approved authoritative policies.
 5. **Basic RAG & Temporal RAG**

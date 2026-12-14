@@ -61,6 +61,44 @@ CREATE TABLE IF NOT EXISTS document_chunks (
 );
 """
 
+CONTRADICTION_FINDINGS_TABLE_SQL = """
+CREATE TABLE IF NOT EXISTS contradiction_findings (
+    finding_id TEXT PRIMARY KEY,
+    pair_key TEXT NOT NULL UNIQUE,
+    doc_id_a TEXT NOT NULL,
+    doc_id_b TEXT NOT NULL,
+    chunk_id_a TEXT NOT NULL,
+    chunk_id_b TEXT NOT NULL,
+    page_number_a INTEGER NOT NULL,
+    page_number_b INTEGER NOT NULL,
+    section_a TEXT,
+    section_b TEXT,
+    passage_a TEXT NOT NULL,
+    passage_b TEXT NOT NULL,
+    nli_label TEXT NOT NULL,
+    contradiction_prob REAL NOT NULL,
+    entailment_prob REAL NOT NULL,
+    neutral_prob REAL NOT NULL,
+    similarity_score REAL NOT NULL,
+    conflict_category TEXT NOT NULL,
+    review_reason TEXT NOT NULL,
+    review_status TEXT NOT NULL DEFAULT 'pending_review',
+    detected_at TEXT NOT NULL,
+    FOREIGN KEY (doc_id_a) REFERENCES documents (doc_id) ON DELETE CASCADE,
+    FOREIGN KEY (doc_id_b) REFERENCES documents (doc_id) ON DELETE CASCADE,
+    FOREIGN KEY (chunk_id_a) REFERENCES document_chunks (chunk_id) ON DELETE CASCADE,
+    FOREIGN KEY (chunk_id_b) REFERENCES document_chunks (chunk_id) ON DELETE CASCADE
+);
+"""
+
+SCAN_STATE_TABLE_SQL = """
+CREATE TABLE IF NOT EXISTS scan_state (
+    state_key TEXT PRIMARY KEY,
+    state_value TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+"""
+
 INDEXES_SQL = (
     "CREATE INDEX IF NOT EXISTS idx_documents_sha256 ON documents (sha256_hash);",
     "CREATE INDEX IF NOT EXISTS idx_documents_category ON documents (category);",
@@ -68,6 +106,8 @@ INDEXES_SQL = (
     "CREATE INDEX IF NOT EXISTS idx_pages_doc_id ON document_pages (doc_id);",
     "CREATE INDEX IF NOT EXISTS idx_chunks_doc_id ON document_chunks (doc_id);",
     "CREATE INDEX IF NOT EXISTS idx_chunks_indexed_at ON document_chunks (indexed_at);",
+    "CREATE INDEX IF NOT EXISTS idx_findings_docs ON contradiction_findings (doc_id_a, doc_id_b);",
+    "CREATE INDEX IF NOT EXISTS idx_findings_status ON contradiction_findings (review_status);",
 )
 
 
@@ -86,5 +126,7 @@ def init_db(db_path: Path) -> None:
         conn.execute(DOCUMENTS_TABLE_SQL)
         conn.execute(DOCUMENT_PAGES_TABLE_SQL)
         conn.execute(DOCUMENT_CHUNKS_TABLE_SQL)
+        conn.execute(CONTRADICTION_FINDINGS_TABLE_SQL)
+        conn.execute(SCAN_STATE_TABLE_SQL)
         for index_sql in INDEXES_SQL:
             conn.execute(index_sql)

@@ -59,6 +59,13 @@ class Settings(BaseSettings):
     rag_min_similarity: float = 0.55
     rag_max_context_tokens: int = 1200
 
+    # NLI contradiction detection defaults (Phase 7)
+    nli_batch_size: int = 8
+    nli_candidate_min_similarity: float = 0.65
+    nli_max_candidates_per_chunk: int = 3
+    nli_contradiction_threshold: float = 0.70
+    nli_ambiguous_threshold: float = 0.45
+
     # Ingestion & upload limits (C drive only; kept consistent with .streamlit/config.toml)
     max_upload_size_mb: int = 25
     allowed_extensions: tuple[str, ...] = (".pdf", ".txt")
