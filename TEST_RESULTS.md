@@ -228,3 +228,34 @@ Observed on the 4-document mixed corpus (`DOC-LEAVE-OLD`, `DOC-LEAVE-NEW`, `DOC-
   1. `"Engineers must enable two-factor authentication for corporate VPN access."` vs `"Multi-factor authentication is mandatory when engineers connect to the corporate VPN."` -> `nli-deberta-v3-small` predicted `contradiction` (`0.886` FWD / `0.907` BWD), treating `"two"` vs `"multi"` as conflicting quantifiers.
   2. `"Annual leave requests require direct manager approval."` vs `"The data center cooling system maintains a temperature of 20 degrees Celsius."` -> Raw NLI predicted `contradiction` (`0.958` FWD / `0.980` BWD) on unrelated topics, demonstrating why Stage 1 FAISS similarity filtering (`>= 0.65`) is essential before NLI.
   3. `"Employees must submit travel expense receipts within 7 business days."` vs `"Employees must submit annual leave requests 7 business days in advance."` -> Asymmetric (`0.681` neutral FWD vs `0.932` contradiction BWD), caught by bidirectional disagreement flagging.
+
+
+---
+
+## Phase 8 Tests: Duplicate & Outdated Information Detection (Completed — 2026-12-14)
+
+### 1. Automated Test Suite (`tests/test_phase8_duplicates_outdated.py` + Phase 2–7 Regressions)
+
+- **Phase 8 Tests Alone (`.venv\Scripts\python.exe -m pytest tests/test_phase8_duplicates_outdated.py -v`):** **8 passed in 22.76s** (`0` failed, `0` skipped).
+- **Full Suite (`.venv\Scripts\python.exe -m pytest -v`):** All **52 tests across Phases 2–8** (`44` existing regression tests + `8` Phase 8 tests) verified passing (`0` failed, `0` skipped).
+
+| Test | Status | Verified Observation |
+| :--- | :--- | :--- |
+| `test_helper_guards_and_authority_rules` | PASSED | Verified numeric extraction (`"30 days"` vs `"thirty days"` vs `"7 days"`), negation mismatch detection, equal authority regardless of version (`HR Department v1.0` vs `v9.0`), and higher authority rank for Policy (`Corporate Policy Office`) over Support FAQ (`Customer Support`) |
+| `test_mocked_empty_error_and_memory_unload` | PASSED | Handled empty DB/FAISS index, `NLIModelError` exceptions, bad `reference_date` values, LLM/embedder unloading before NLI, and `unload()` cleanup |
+| `test_live_exact_and_semantic_duplicate_detection` | PASSED | Verified SHA-256 raw upload protection (`duplicate` status), normalized full-text duplicate (`DUP-RAW1` vs `DUP-NORM`), cross-doc exact passage (`DUP-CROSS` vs `DUP-WITHIN`), within-doc repeat from `document_pages` (Pages 1 & 2), paraphrased `semantic_duplicate` (`0.9400` cosine), suppression of `15` vs `22` day numeric changes and `must` vs `not required` negations, `needs_review_scope` flagging for `India` vs `US`, zero findings for unrelated cafeteria doc, zero duplicate rows on rescan, and stale cleanup on threshold change (`0.99`) and document deletion |
+| `test_chunker_dedup_behavior_and_preserved_pages` | PASSED | Verified `DocumentChunker` collapsed an identical two-page document into `1` stored chunk in `document_chunks` while `DuplicateDetector` accurately detected `within_document_repeat` across Pages 1 and 2 from preserved `document_pages` |
+| `test_live_outdated_detection_workflow_and_consistency` | PASSED | At `reference_date="2025-06-01"`, identified `DOC-FAQ-OLD` (30-day FAQ) as `outdated_information` against `DOC-REPL-7` (7-day replacement Policy); preserved `DOC-HIST-30` (`2022–2023`), ignored `DOC-DRAFT-14`, deferred `DOC-FUTURE-3` (`2026-01-01`), preserved `DOC-EXCEP-ENT` (`Enterprise Hardware` scope), marked `DOC-NODATE` as `uncertain_missing_metadata`, left `DOC-EQ-1` vs `DOC-EQ-2` as `unresolved_equal_authority` (`v2.0` did not auto-win); advancing `reference_date` to `"2026-02-01"` activated `DOC-FUTURE-3`; verified stale cleanup on metadata update, reindex, and delete |
+| `test_streamlit_duplicate_outdated_tab_renders` | PASSED | `AppTest` rendered 7 tabs cleanly including `Duplicate & Outdated Information Detection` without eager model loading |
+| `test_sqlite_connection_transaction_rollback_and_cleanup` | PASSED | Verified `@contextmanager` `get_connection` commits valid inserts, rolls back uncommitted writes on exception, and closes SQLite handles cleanly |
+| `test_preserved_phase8_limitation_evaluation_cases` | PASSED | Preserved real heavy-paraphrase false negative (`< 0.85` at `0.8243`) and borderline NLI false positive (`0.6218` cosine / `0.8808` contradiction) inside automated evaluation suite for Phase 14 |
+
+### 2. Measured RAM, Latency, False Positives & False Negatives
+
+Observed on a 13-document synthetic benchmark (`BAAI/bge-small-en-v1.5` + `cross-encoder/nli-deberta-v3-small`, CPU-only PyTorch):
+- **Process RSS RAM:** `471.9 MB` (baseline) -> `1,188.8 MB` (peak with CPU NLI loaded) -> **`542.7 MB`** (after `nli.unload()`)
+- **System RAM Available:** `2,291.3 MB` (start) -> `2,242.7 MB` (after unload)
+- **GPU VRAM:** `0 MiB / 4,096 MiB` (CPU-only execution)
+- **Latency:** Duplicate scan **`1.259 s`** (`2` semantic NLI candidates, `13` numeric-mismatch false positives filtered); Outdated scan **`0.726 s`** (`26` FAISS pairs filtered down to `9` active same-scope NLI pairs; `6` historical, `5` draft, `4` future, `2` scope-exception pairs skipped prior to NLI)
+- **Measured Paraphrase False Negative (`0.85` threshold):** `"Workers need to send security incident notifications right away."` vs `"Employees must report suspected cyber breaches immediately to IT."` scored **`0.8243`** BGE cosine similarity — missed under `duplicate_semantic_threshold = 0.85`.
+- **Measured Borderline NLI False Positive (`outdated_candidate_min_similarity = 0.60`):** `"Workers need to send security incident notifications right away."` vs `"All staff members must finish data privacy training annually."` (`0.6218` cosine) yielded DeBERTa `contradiction` (`0.8808`), triggering an `uncertain_missing_metadata` review flag across two unrelated active topics.

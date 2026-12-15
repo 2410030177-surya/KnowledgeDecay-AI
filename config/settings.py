@@ -66,6 +66,13 @@ class Settings(BaseSettings):
     nli_contradiction_threshold: float = 0.70
     nli_ambiguous_threshold: float = 0.45
 
+    # Duplicate & outdated detection defaults (Phase 8)
+    duplicate_semantic_threshold: float = 0.85
+    duplicate_entailment_threshold: float = 0.70
+    duplicate_max_candidates_per_chunk: int = 5
+    outdated_candidate_min_similarity: float = 0.60
+    outdated_nli_contradiction_threshold: float = 0.65
+
     # Ingestion & upload limits (C drive only; kept consistent with .streamlit/config.toml)
     max_upload_size_mb: int = 25
     allowed_extensions: tuple[str, ...] = (".pdf", ".txt")

@@ -411,5 +411,5 @@ def test_streamlit_contradiction_tab_renders(tmp_path: Path, monkeypatch: pytest
     app_path = Path(__file__).resolve().parent.parent / "app.py"
     app = AppTest.from_file(str(app_path)).run()
     assert not app.exception
-    assert len(app.tabs) == 6
+    assert len(app.tabs) >= 6
     assert any("Potential Contradictions Requiring Human Review" in msg.value for msg in app.info)

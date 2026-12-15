@@ -78,6 +78,60 @@ class ContradictionFindingRecord:
 
 
 @dataclass(frozen=True)
+class DuplicateFindingRecord:
+    """One exact or semantic duplicate finding preserved with source evidence."""
+
+    finding_id: str
+    pair_key: str
+    finding_type: str
+    doc_id_a: str
+    doc_id_b: str
+    chunk_id_a: str | None
+    chunk_id_b: str | None
+    page_number_a: int
+    page_number_b: int
+    section_a: str | None
+    section_b: str | None
+    passage_a: str
+    passage_b: str
+    similarity_score: float
+    nli_label: str | None
+    entailment_prob: float | None
+    contradiction_prob: float | None
+    metadata_summary: str
+    detection_reason: str
+    review_status: str
+    detected_at: str
+
+
+@dataclass(frozen=True)
+class OutdatedFindingRecord:
+    """One potentially outdated active statement or unresolved policy conflict."""
+
+    finding_id: str
+    pair_key: str
+    finding_type: str
+    outdated_doc_id: str
+    authoritative_doc_id: str
+    outdated_chunk_id: str | None
+    authoritative_chunk_id: str | None
+    outdated_page_number: int
+    authoritative_page_number: int
+    outdated_section: str | None
+    authoritative_section: str | None
+    outdated_passage: str
+    authoritative_passage: str
+    similarity_score: float
+    contradiction_prob: float | None
+    nli_label: str | None
+    metadata_summary: str
+    detection_reason: str
+    reference_date: str
+    review_status: str
+    detected_at: str
+
+
+@dataclass(frozen=True)
 class DocumentRecord:
     """Complete document metadata and extracted text stored in SQLite."""
 
@@ -303,6 +357,15 @@ class DocumentRepository:
                     "DELETE FROM contradiction_findings WHERE doc_id_a = ? OR doc_id_b = ?",
                     (doc_id, doc_id),
                 )
+            # Clear stale duplicate and outdated findings referencing this document.
+            conn.execute(
+                "DELETE FROM duplicate_findings WHERE doc_id_a = ? OR doc_id_b = ?",
+                (doc_id, doc_id),
+            )
+            conn.execute(
+                "DELETE FROM outdated_findings WHERE outdated_doc_id = ? OR authoritative_doc_id = ?",
+                (doc_id, doc_id),
+            )
         return True
 
     def delete_document(self, doc_id: str) -> bool:
@@ -335,6 +398,14 @@ class DocumentRepository:
         with get_connection(self.db_path) as conn:
             if replace_existing and existing:
                 conn.execute("DELETE FROM document_chunks WHERE doc_id = ?", (doc_id,))
+                conn.execute(
+                    "DELETE FROM duplicate_findings WHERE doc_id_a = ? OR doc_id_b = ?",
+                    (doc_id, doc_id),
+                )
+                conn.execute(
+                    "DELETE FROM outdated_findings WHERE outdated_doc_id = ? OR authoritative_doc_id = ?",
+                    (doc_id, doc_id),
+                )
             for chunk in chunks:
                 conn.execute(
                     insert_sql,
@@ -588,3 +659,207 @@ class DocumentRepository:
                 """,
                 (state_key, state_value, updated_at),
             )
+
+    def get_all_pages_with_docs(self) -> list[dict[str, Any]]:
+        """Return all stored document pages joined with parent document metadata."""
+        with get_connection(self.db_path) as conn:
+            rows = conn.execute(
+                """
+                SELECT p.doc_id, p.page_number, p.section_heading, p.page_text, p.char_count,
+                       d.title AS doc_title, d.category, d.version, d.approval_status,
+                       d.effective_start_date, d.effective_end_date,
+                       d.source_authority, d.applicable_scope, d.superseded_doc_id,
+                       d.sha256_hash
+                FROM document_pages p
+                INNER JOIN documents d ON p.doc_id = d.doc_id
+                ORDER BY p.doc_id ASC, p.page_number ASC
+                """
+            ).fetchall()
+        return [dict(row) for row in rows]
+
+    def get_all_chunks_with_hash_and_docs(self) -> list[dict[str, Any]]:
+        """Return all stored document chunks (indexed or unindexed) with chunk_hash and metadata."""
+        with get_connection(self.db_path) as conn:
+            rows = conn.execute(
+                """
+                SELECT c.faiss_id, c.chunk_id, c.doc_id, c.page_number, c.section_heading,
+                       c.chunk_index, c.chunk_text, c.chunk_hash, c.indexed_at,
+                       d.title AS doc_title, d.category, d.version, d.approval_status,
+                       d.effective_start_date, d.effective_end_date,
+                       d.source_authority, d.applicable_scope, d.superseded_doc_id
+                FROM document_chunks c
+                INNER JOIN documents d ON c.doc_id = d.doc_id
+                ORDER BY c.faiss_id ASC
+                """
+            ).fetchall()
+        return [dict(row) for row in rows]
+
+    def get_existing_duplicate_pair_keys(self) -> set[str]:
+        """Return canonical pair_keys already stored in duplicate_findings."""
+        with get_connection(self.db_path) as conn:
+            rows = conn.execute("SELECT pair_key FROM duplicate_findings").fetchall()
+        return {str(row["pair_key"]) for row in rows}
+
+    def save_duplicate_findings(self, findings: list[DuplicateFindingRecord]) -> int:
+        """Insert new duplicate findings without duplicating existing pair_keys."""
+        if not findings:
+            return 0
+        insert_sql = """
+            INSERT OR IGNORE INTO duplicate_findings (
+                finding_id, pair_key, finding_type, doc_id_a, doc_id_b,
+                chunk_id_a, chunk_id_b, page_number_a, page_number_b,
+                section_a, section_b, passage_a, passage_b,
+                similarity_score, nli_label, entailment_prob, contradiction_prob,
+                metadata_summary, detection_reason, review_status, detected_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        """
+        inserted = 0
+        with get_connection(self.db_path) as conn:
+            for item in findings:
+                cur = conn.execute(
+                    insert_sql,
+                    (
+                        item.finding_id,
+                        item.pair_key,
+                        item.finding_type,
+                        item.doc_id_a,
+                        item.doc_id_b,
+                        item.chunk_id_a,
+                        item.chunk_id_b,
+                        item.page_number_a,
+                        item.page_number_b,
+                        item.section_a,
+                        item.section_b,
+                        item.passage_a,
+                        item.passage_b,
+                        item.similarity_score,
+                        item.nli_label,
+                        item.entailment_prob,
+                        item.contradiction_prob,
+                        item.metadata_summary,
+                        item.detection_reason,
+                        item.review_status,
+                        item.detected_at,
+                    ),
+                )
+                if cur.rowcount > 0:
+                    inserted += 1
+        return inserted
+
+    def list_duplicate_findings(self, finding_type: str | None = None) -> list[dict[str, Any]]:
+        """List stored duplicate findings joined with both document titles and metadata."""
+        query = """
+            SELECT f.*,
+                   da.title AS doc_title_a, da.version AS version_a,
+                   da.approval_status AS status_a, da.applicable_scope AS scope_a,
+                   da.source_authority AS authority_a,
+                   db.title AS doc_title_b, db.version AS version_b,
+                   db.approval_status AS status_b, db.applicable_scope AS scope_b,
+                   db.source_authority AS authority_b
+            FROM duplicate_findings f
+            INNER JOIN documents da ON f.doc_id_a = da.doc_id
+            INNER JOIN documents db ON f.doc_id_b = db.doc_id
+        """
+        params: list[Any] = []
+        if finding_type:
+            query += " WHERE f.finding_type = ?"
+            params.append(finding_type)
+        query += " ORDER BY f.similarity_score DESC, f.detected_at DESC"
+        with get_connection(self.db_path) as conn:
+            rows = conn.execute(query, params).fetchall()
+        return [dict(row) for row in rows]
+
+    def clear_duplicate_findings(self) -> int:
+        """Delete all rows in duplicate_findings."""
+        with get_connection(self.db_path) as conn:
+            cur = conn.execute("DELETE FROM duplicate_findings")
+            return int(cur.rowcount)
+
+    def get_existing_outdated_pair_keys(self) -> set[str]:
+        """Return canonical pair_keys already stored in outdated_findings."""
+        with get_connection(self.db_path) as conn:
+            rows = conn.execute("SELECT pair_key FROM outdated_findings").fetchall()
+        return {str(row["pair_key"]) for row in rows}
+
+    def save_outdated_findings(self, findings: list[OutdatedFindingRecord]) -> int:
+        """Insert new outdated findings without duplicating existing pair_keys."""
+        if not findings:
+            return 0
+        insert_sql = """
+            INSERT OR IGNORE INTO outdated_findings (
+                finding_id, pair_key, finding_type,
+                outdated_doc_id, authoritative_doc_id,
+                outdated_chunk_id, authoritative_chunk_id,
+                outdated_page_number, authoritative_page_number,
+                outdated_section, authoritative_section,
+                outdated_passage, authoritative_passage,
+                similarity_score, contradiction_prob, nli_label,
+                metadata_summary, detection_reason, reference_date,
+                review_status, detected_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        """
+        inserted = 0
+        with get_connection(self.db_path) as conn:
+            for item in findings:
+                cur = conn.execute(
+                    insert_sql,
+                    (
+                        item.finding_id,
+                        item.pair_key,
+                        item.finding_type,
+                        item.outdated_doc_id,
+                        item.authoritative_doc_id,
+                        item.outdated_chunk_id,
+                        item.authoritative_chunk_id,
+                        item.outdated_page_number,
+                        item.authoritative_page_number,
+                        item.outdated_section,
+                        item.authoritative_section,
+                        item.outdated_passage,
+                        item.authoritative_passage,
+                        item.similarity_score,
+                        item.contradiction_prob,
+                        item.nli_label,
+                        item.metadata_summary,
+                        item.detection_reason,
+                        item.reference_date,
+                        item.review_status,
+                        item.detected_at,
+                    ),
+                )
+                if cur.rowcount > 0:
+                    inserted += 1
+        return inserted
+
+    def list_outdated_findings(self, finding_type: str | None = None) -> list[dict[str, Any]]:
+        """List stored outdated findings joined with both document titles and metadata."""
+        query = """
+            SELECT f.*,
+                   do.title AS outdated_doc_title, do.version AS outdated_version,
+                   do.approval_status AS outdated_status, do.applicable_scope AS outdated_scope,
+                   do.source_authority AS outdated_authority,
+                   do.effective_start_date AS outdated_start_date,
+                   do.effective_end_date AS outdated_end_date,
+                   da.title AS authoritative_doc_title, da.version AS authoritative_version,
+                   da.approval_status AS authoritative_status, da.applicable_scope AS authoritative_scope,
+                   da.source_authority AS authoritative_authority,
+                   da.effective_start_date AS authoritative_start_date,
+                   da.effective_end_date AS authoritative_end_date
+            FROM outdated_findings f
+            INNER JOIN documents do ON f.outdated_doc_id = do.doc_id
+            INNER JOIN documents da ON f.authoritative_doc_id = da.doc_id
+        """
+        params: list[Any] = []
+        if finding_type:
+            query += " WHERE f.finding_type = ?"
+            params.append(finding_type)
+        query += " ORDER BY f.detected_at DESC, f.similarity_score DESC"
+        with get_connection(self.db_path) as conn:
+            rows = conn.execute(query, params).fetchall()
+        return [dict(row) for row in rows]
+
+    def clear_outdated_findings(self) -> int:
+        """Delete all rows in outdated_findings."""
+        with get_connection(self.db_path) as conn:
+            cur = conn.execute("DELETE FROM outdated_findings")
+            return int(cur.rowcount)

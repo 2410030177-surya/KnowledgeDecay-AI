@@ -4,8 +4,10 @@ Uses Python's built-in sqlite3 module directly (no ORM) so every SQL query
 remains transparent, lightweight, and easy to understand.
 """
 
+from contextlib import contextmanager
 import sqlite3
 from pathlib import Path
+from typing import Iterator
 
 DOCUMENTS_TABLE_SQL = """
 CREATE TABLE IF NOT EXISTS documents (
@@ -99,25 +101,95 @@ CREATE TABLE IF NOT EXISTS scan_state (
 );
 """
 
+DUPLICATE_FINDINGS_TABLE_SQL = """
+CREATE TABLE IF NOT EXISTS duplicate_findings (
+    finding_id TEXT PRIMARY KEY,
+    pair_key TEXT NOT NULL UNIQUE,
+    finding_type TEXT NOT NULL,
+    doc_id_a TEXT NOT NULL,
+    doc_id_b TEXT NOT NULL,
+    chunk_id_a TEXT,
+    chunk_id_b TEXT,
+    page_number_a INTEGER NOT NULL,
+    page_number_b INTEGER NOT NULL,
+    section_a TEXT,
+    section_b TEXT,
+    passage_a TEXT NOT NULL,
+    passage_b TEXT NOT NULL,
+    similarity_score REAL NOT NULL,
+    nli_label TEXT,
+    entailment_prob REAL,
+    contradiction_prob REAL,
+    metadata_summary TEXT NOT NULL,
+    detection_reason TEXT NOT NULL,
+    review_status TEXT NOT NULL DEFAULT 'pending_review',
+    detected_at TEXT NOT NULL,
+    FOREIGN KEY (doc_id_a) REFERENCES documents (doc_id) ON DELETE CASCADE,
+    FOREIGN KEY (doc_id_b) REFERENCES documents (doc_id) ON DELETE CASCADE,
+    FOREIGN KEY (chunk_id_a) REFERENCES document_chunks (chunk_id) ON DELETE CASCADE,
+    FOREIGN KEY (chunk_id_b) REFERENCES document_chunks (chunk_id) ON DELETE CASCADE
+);
+"""
+
+OUTDATED_FINDINGS_TABLE_SQL = """
+CREATE TABLE IF NOT EXISTS outdated_findings (
+    finding_id TEXT PRIMARY KEY,
+    pair_key TEXT NOT NULL UNIQUE,
+    finding_type TEXT NOT NULL,
+    outdated_doc_id TEXT NOT NULL,
+    authoritative_doc_id TEXT NOT NULL,
+    outdated_chunk_id TEXT,
+    authoritative_chunk_id TEXT,
+    outdated_page_number INTEGER NOT NULL,
+    authoritative_page_number INTEGER NOT NULL,
+    outdated_section TEXT,
+    authoritative_section TEXT,
+    outdated_passage TEXT NOT NULL,
+    authoritative_passage TEXT NOT NULL,
+    similarity_score REAL NOT NULL,
+    contradiction_prob REAL,
+    nli_label TEXT,
+    metadata_summary TEXT NOT NULL,
+    detection_reason TEXT NOT NULL,
+    reference_date TEXT NOT NULL,
+    review_status TEXT NOT NULL DEFAULT 'pending_review',
+    detected_at TEXT NOT NULL,
+    FOREIGN KEY (outdated_doc_id) REFERENCES documents (doc_id) ON DELETE CASCADE,
+    FOREIGN KEY (authoritative_doc_id) REFERENCES documents (doc_id) ON DELETE CASCADE,
+    FOREIGN KEY (outdated_chunk_id) REFERENCES document_chunks (chunk_id) ON DELETE CASCADE,
+    FOREIGN KEY (authoritative_chunk_id) REFERENCES document_chunks (chunk_id) ON DELETE CASCADE
+);
+"""
+
 INDEXES_SQL = (
     "CREATE INDEX IF NOT EXISTS idx_documents_sha256 ON documents (sha256_hash);",
     "CREATE INDEX IF NOT EXISTS idx_documents_category ON documents (category);",
     "CREATE INDEX IF NOT EXISTS idx_documents_status ON documents (approval_status);",
     "CREATE INDEX IF NOT EXISTS idx_pages_doc_id ON document_pages (doc_id);",
     "CREATE INDEX IF NOT EXISTS idx_chunks_doc_id ON document_chunks (doc_id);",
+    "CREATE INDEX IF NOT EXISTS idx_chunks_hash ON document_chunks (chunk_hash);",
     "CREATE INDEX IF NOT EXISTS idx_chunks_indexed_at ON document_chunks (indexed_at);",
     "CREATE INDEX IF NOT EXISTS idx_findings_docs ON contradiction_findings (doc_id_a, doc_id_b);",
     "CREATE INDEX IF NOT EXISTS idx_findings_status ON contradiction_findings (review_status);",
+    "CREATE INDEX IF NOT EXISTS idx_dup_findings_docs ON duplicate_findings (doc_id_a, doc_id_b);",
+    "CREATE INDEX IF NOT EXISTS idx_dup_findings_type ON duplicate_findings (finding_type);",
+    "CREATE INDEX IF NOT EXISTS idx_outdated_findings_docs ON outdated_findings (outdated_doc_id, authoritative_doc_id);",
+    "CREATE INDEX IF NOT EXISTS idx_outdated_findings_type ON outdated_findings (finding_type);",
 )
 
 
-def get_connection(db_path: Path) -> sqlite3.Connection:
-    """Open a SQLite connection with foreign key enforcement and dict-like rows."""
+@contextmanager
+def get_connection(db_path: Path) -> Iterator[sqlite3.Connection]:
+    """Open a SQLite connection with foreign keys and close it cleanly after commit/rollback."""
     db_path.parent.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(db_path)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON;")
-    return conn
+    try:
+        with conn:
+            yield conn
+    finally:
+        conn.close()
 
 
 def init_db(db_path: Path) -> None:
@@ -128,5 +200,7 @@ def init_db(db_path: Path) -> None:
         conn.execute(DOCUMENT_CHUNKS_TABLE_SQL)
         conn.execute(CONTRADICTION_FINDINGS_TABLE_SQL)
         conn.execute(SCAN_STATE_TABLE_SQL)
+        conn.execute(DUPLICATE_FINDINGS_TABLE_SQL)
+        conn.execute(OUTDATED_FINDINGS_TABLE_SQL)
         for index_sql in INDEXES_SQL:
             conn.execute(index_sql)

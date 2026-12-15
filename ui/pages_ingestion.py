@@ -14,6 +14,7 @@ from src.ingestion.validators import (
     DocumentMetadataInput,
 )
 from ui.pages_contradictions import render_contradictions_tab
+from ui.pages_duplicates_outdated import render_duplicates_outdated_tab
 from ui.pages_llm import render_llm_test_tab
 from ui.pages_rag import render_rag_tab
 from ui.pages_search import render_search_tab
@@ -224,13 +225,14 @@ def render_ingestion_page(settings: Settings) -> None:
     repository = DocumentRepository(settings.sqlite_db_path)
     service = IngestionService(settings=settings, repository=repository)
 
-    tab_upload, tab_library, tab_search, tab_rag, tab_contradictions, tab_llm = st.tabs(
+    tab_upload, tab_library, tab_search, tab_rag, tab_contradictions, tab_dup_outdated, tab_llm = st.tabs(
         [
             "Upload Documents",
             "Document Library & Preview",
             "Indexing & Semantic Search",
             "Ask Your Documents (Basic RAG)",
             "Contradiction Detection",
+            "Duplicate & Outdated Information",
             "Local AI Testing",
         ]
     )
@@ -244,5 +246,7 @@ def render_ingestion_page(settings: Settings) -> None:
         render_rag_tab(settings=settings, repository=repository)
     with tab_contradictions:
         render_contradictions_tab(settings=settings, repository=repository)
+    with tab_dup_outdated:
+        render_duplicates_outdated_tab(settings=settings, repository=repository)
     with tab_llm:
         render_llm_test_tab(settings=settings)

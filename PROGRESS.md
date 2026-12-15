@@ -43,11 +43,16 @@
   - [x] Implemented `src/analysis/nli_classifier.py` (`LocalNLIClassifier`: CPU offline lazy load, softmax probs, bidirectional conflict selector, `unload()`) and `src/analysis/contradiction_detector.py` (`ContradictionDetector`: FAISS cross-doc candidate selection + scope/date/status guards).
   - [x] Added `Contradiction Detection` tab (`ui/pages_contradictions.py`) with side-by-side comparison and human-review disclaimers.
   - [x] Verified 44/44 `pytest` tests, measured CPU RAM & latency, documented real false-positive limitations, and created `PHASE_7_REPORT.md`. *(Awaiting user approval before commit or Phase 8)*
-- [ ] **Phase 8:** Outdated information, version & effective-date decay detector.
-- [ ] **Phase 9:** NLI contradiction detection engine (`cross-encoder/nli-deberta-v3-small`).
+- [x] **Phase 8: Duplicate & Outdated Information Detection**
+  - [x] Extended `config/settings.py`, `.env.example`, `src/db/schema.py`, and `src/db/repository.py` with `duplicate_findings` & `outdated_findings` tables, `scan_state` invalidation (including `reference_date`), and `@contextmanager` connection cleanup.
+  - [x] Implemented `src/analysis/duplicate_detector.py` (`DuplicateDetector`: SHA-256 normalized doc/passage/within-doc page checks + NLI/numeric/negation/scope-guarded semantic duplicate checks at default threshold `0.85`).
+  - [x] Implemented `src/analysis/outdated_detector.py` (`OutdatedDetector`: explicit `reference_date` lifecycle rules protecting historical, draft, future-effective, and scope-exception policies, non-version authority ranking, missing-date uncertainty, and unresolved equal-authority handling).
+  - [x] Added `Duplicate & Outdated Information` tab (`ui/pages_duplicates_outdated.py`) to Streamlit 7-tab layout.
+  - [x] Verified 52/52 `pytest` tests (including SQLite rollback/handle cleanup & preserved Phase 14 evaluation cases), measured RAM/latency/false-positive & false-negative behavior, and created `PHASE_8_REPORT.md`.
+- [ ] **Phase 9:** Advanced Temporal RAG engine (`llama3.2:3b`).
 - [ ] **Phase 10:** NetworkX graph-based change impact analysis.
-- [ ] **Phase 11:** Basic RAG vs. Temporal RAG engine (`llama3.2:3b`).
-- [ ] **Phase 12:** AI-generated corrections, citation verification & human approval workflow.
-- [ ] **Phase 13:** Streamlit Knowledge Health Dashboard UI.
-- [ ] **Phase 14:** Accuracy evaluation & benchmarking (`scikit-learn` + full `pytest` suite).
-- [ ] **Phase 15:** Final review, optional Docker setup, and interview study guide.
+- [ ] **Phase 11:** AI-generated corrections with verified citations & human approval workflow.
+- [ ] **Phase 12:** Streamlit Knowledge Health Dashboard UI.
+- [ ] **Phase 13:** Accuracy evaluation & benchmarking (`scikit-learn`).
+- [ ] **Phase 14:** Hardening, optional Docker & end-to-end verification.
+- [ ] **Phase 15:** Final review & interview study guide.

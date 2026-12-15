@@ -1,4 +1,4 @@
-"""KnowledgeDecay AI — Streamlit Entry Point (Phase 7: NLI Contradiction Detection)."""
+"""KnowledgeDecay AI — Streamlit Entry Point (Phase 8: Duplicate & Outdated Detection)."""
 
 import streamlit as st
 
