@@ -8,7 +8,7 @@ from dataclasses import dataclass, field
 from config.settings import Settings
 from src.embeddings.embedder import LocalEmbedder
 from src.embeddings.vector_store import FaissVectorStore, SearchResult
-from src.rag.llm_client import LocalLLMClient
+from src.rag.llm_client import GenerationResult, LocalLLMClient
 
 INSUFFICIENT_EVIDENCE_MESSAGE = (
     "I could not find sufficient information in the uploaded documents to answer this question."
@@ -153,6 +153,42 @@ def _is_insufficient_answer(answer_text: str) -> bool:
         "could not find sufficient information" in lowered
         or "insufficient information in the uploaded documents" in lowered
     )
+
+
+def disambiguate_mixed_insufficiency(
+    llm_client: LocalLLMClient,
+    embedder: LocalEmbedder,
+    user_prompt: str,
+    system_prompt: str,
+    gen: GenerationResult,
+    valid_labels: set[str],
+    is_valid: bool,
+    found_labels: list[str],
+    invalid_labels: list[str],
+) -> tuple[GenerationResult, bool, list[str], list[str], float]:
+    """Retry once if an answer cites [S#] labels while also saying information is insufficient."""
+    if not (is_valid and found_labels and _is_insufficient_answer(gen.text)):
+        return gen, is_valid, found_labels, invalid_labels, 0.0
+
+    clarify_prompt = (
+        f"{user_prompt}\n\n"
+        "CLARIFICATION REQUIRED: Your previous answer both cited [S#] sources and included an "
+        "'insufficient information' disclaimer. Review <retrieved_sources>: if the cited sources "
+        "actually answer <question>, state ONLY the supported facts with [S#] citations and remove "
+        "the contradictory disclaimer. If <retrieved_sources> does NOT support an answer, reply "
+        f"ONLY with: {INSUFFICIENT_EVIDENCE_MESSAGE}"
+    )
+    t_retry = time.perf_counter()
+    retry_gen = llm_client.generate(
+        prompt=clarify_prompt,
+        system_prompt=system_prompt,
+        embedder=embedder,
+    )
+    extra_seconds = time.perf_counter() - t_retry
+    if retry_gen.status == "success":
+        r_valid, r_found, r_invalid = validate_citations(retry_gen.text, valid_labels)
+        return retry_gen, r_valid, r_found, r_invalid, extra_seconds
+    return gen, is_valid, found_labels, invalid_labels, extra_seconds
 
 
 class BasicRAGPipeline:
@@ -415,6 +451,19 @@ class BasicRAGPipeline:
                     gen.text, valid_labels
                 )
 
+        gen, is_valid, found_labels, invalid_labels, clarify_secs = disambiguate_mixed_insufficiency(
+            llm_client=self.llm_client,
+            embedder=self.embedder,
+            user_prompt=user_prompt,
+            system_prompt=_SYSTEM_PROMPT,
+            gen=gen,
+            valid_labels=valid_labels,
+            is_valid=is_valid,
+            found_labels=found_labels,
+            invalid_labels=invalid_labels,
+        )
+        total_gen_seconds += clarify_secs
+
         if not is_valid:
             return RAGResult(
                 status="citation_warning",
@@ -435,6 +484,12 @@ class BasicRAGPipeline:
             )
 
         if _is_insufficient_answer(gen.text):
+            msg = (
+                "Abstained: response still included an insufficient-evidence statement alongside "
+                "citation label(s) and cannot be classified as verified."
+                if found_labels
+                else "Model determined retrieved evidence was insufficient."
+            )
             return RAGResult(
                 status="insufficient_evidence",
                 question=cleaned_question,
@@ -446,7 +501,7 @@ class BasicRAGPipeline:
                 estimated_context_tokens=used_ctx_tokens,
                 context_budget_reached=budget_reached,
                 suspicious_sources_flagged=suspicious_labels,
-                message="Model determined retrieved evidence was insufficient.",
+                message=msg,
             )
 
         if not found_labels:

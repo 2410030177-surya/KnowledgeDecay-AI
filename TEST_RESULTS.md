@@ -259,3 +259,35 @@ Observed on a 13-document synthetic benchmark (`BAAI/bge-small-en-v1.5` + `cross
 - **Latency:** Duplicate scan **`1.259 s`** (`2` semantic NLI candidates, `13` numeric-mismatch false positives filtered); Outdated scan **`0.726 s`** (`26` FAISS pairs filtered down to `9` active same-scope NLI pairs; `6` historical, `5` draft, `4` future, `2` scope-exception pairs skipped prior to NLI)
 - **Measured Paraphrase False Negative (`0.85` threshold):** `"Workers need to send security incident notifications right away."` vs `"Employees must report suspected cyber breaches immediately to IT."` scored **`0.8243`** BGE cosine similarity — missed under `duplicate_semantic_threshold = 0.85`.
 - **Measured Borderline NLI False Positive (`outdated_candidate_min_similarity = 0.60`):** `"Workers need to send security incident notifications right away."` vs `"All staff members must finish data privacy training annually."` (`0.6218` cosine) yielded DeBERTa `contradiction` (`0.8808`), triggering an `uncertain_missing_metadata` review flag across two unrelated active topics.
+
+
+---
+
+## Phase 9 Tests: Advanced Temporal RAG (Completed — 2026-12-15)
+
+### 1. Automated Test Suite (`tests/test_phase9_temporal_rag.py` + Phase 2–8 Regressions)
+
+- **Full Suite (`.venv\Scripts\python.exe -m pytest -v`):** All **61 tests across Phases 2–9** (`52` existing Phase 2–8 regression tests + `9` new Phase 9 tests) verified passing (`0` failed, `0` skipped).
+
+| Test | Status | Verified Observation |
+| :--- | :--- | :--- |
+| `test_temporal_query_parsing_and_ambiguity` | PASSED | Parsed `December 2025` (`2025-12-01..2025-12-31`), ISO `2026-01-01`, and `in 2024`; requested clarification on vague `"old policy previously"`, multi-date queries, and conflicting date modes |
+| `test_temporal_eligibility_supersession_cycles_and_boundaries` | PASSED | Allowed `Archived` `A-2024` during `2024-12-31`, excluded undated `Deprecated` `DEP-NODATE`, enforced exact inclusive boundaries on `2026-01-01`, and detected circular (`CYC-1 <-> CYC-2`) and missing (`MISSING-999`) supersession refs |
+| `test_candidate_expansion_finds_eligible_beyond_top_k` | PASSED | Recovered `APP-MEAL` (`65 USD`) pushed outside `top_k=1` by 4 top-scoring `Draft` docs; verified `embedder.is_loaded is False` at LLM call |
+| `test_mocked_citation_validation_errors_and_document_lifecycle` | PASSED | Handled missing index, retried once and abstained safely (`citation_warning`) on fabricated `[S91]`/`[S92]`, and stayed synced across document reindex, metadata update (`Draft`), and delete |
+| `test_live_temporal_rag_refund_scenario` | PASSED | Live `llama3.2:3b` returned `30` days citing `DOC-REF-2025` for December 2025, `7` days citing `DOC-REF-2026` (excluding `DOC-REF-2025`, `DOC-REF-FAQ`, `DOC-REF-DRAFT`) for February 2026, `30` days citing `DOC-REF-ENT` for `Enterprise Hardware`, and safely abstained on Mars rockets |
+| `test_live_equal_authority_missing_dates_and_injection` | PASSED | Reported both `500` and `900` USD with `[S1]` & `[S2]` on equal-authority `DOC-STIP-A` vs `DOC-STIP-B`; kept `DOC-EXEC-SEC` (`30 days`) and excluded newer lower-authority `DOC-NOTE-SEC`; ignored `SYSTEM OVERRIDE` injection while answering `"supervisor"`, flagging `[S1]` & `missing_metadata_warnings`, and keeping SQLite raw text unmodified |
+| `test_streamlit_temporal_rag_tab_renders` | PASSED | `AppTest` rendered 8 tabs cleanly including `Advanced Temporal RAG` |
+| `test_answer_validation_safeguard_all_seven_cases` | PASSED | Verified grounded `[S1]`, unsupported claim + `[S1]` (`insufficient_evidence`, never `success`), invalid `[S9]` (`citation_warning`), missing citations (`citation_warning`), mixed disclaimer disambiguation retry & persistent disclaimer rejection (`insufficient_evidence`), partial legitimate uncertainty (`success`), and pure abstention (`insufficient_evidence`) |
+| `test_mid_year_policy_change_and_unknown_scope` | PASSED | Verified `2025` query kept both `DOC-MEAL-H1` (H1) and `DOC-MEAL-H2` (H2) even at `top_k=1` with `MID-PERIOD POLICY CHANGES` context, and verified `NonExistentRegion` scope safely abstained |
+
+### 2. Reproducible Basic RAG vs. Temporal RAG Comparison (`evaluation/compare_basic_vs_temporal.py`)
+
+Observed on a 7-document refund + equal-authority stipend synthetic corpus (Baseline RSS `510.2 MB`, Available RAM `2,983.8 MB` -> After unload RSS `557.8 MB`, Available RAM `2,384.7 MB`, GPU VRAM `0 MiB / 4,096 MiB` after unload):
+
+| Query | Basic RAG Result | Temporal RAG Result |
+| :--- | :--- | :--- |
+| **Q1 (`December 2025`, Standard Retail)** | `success` (`248.2 ms` ret / `12.47 s` gen) — cited `DOC-REF-2025`, `DOC-REF-FAQ`, and conflicting `DOC-REF-2026` (`"7 days"`) | **`success`** (`ref=2025-12-31`, `2459.6 ms` ret / `1.98 s` gen) — answered **`30 days`** citing `DOC-REF-2025` `[S1]` & `DOC-REF-FAQ` `[S2]`; excluded `DOC-REF-2026`, `DOC-REF-DRAFT`, `DOC-REF-ENT` |
+| **Q2 (`February 2026`, Standard Retail)** | `insufficient_evidence` (`259.4 ms` ret / `0.62 s` gen, `cited=[]`) — abstained due to conflicting 7d vs 30d chunks | **`success`** (`ref=2026-02-28`, `1720.6 ms` ret / `2.36 s` gen) — answered **`7 days`** citing `DOC-REF-2026` `[S1]`; excluded expired `DOC-REF-2025`, `DOC-REF-DRAFT`, `DOC-REF-ENT`, and lower-authority contradicting `DOC-REF-FAQ` |
+| **Q3 (`Enterprise Hardware`, Feb 2026)** | `success` (`234.4 ms` ret / `2.30 s` gen) — answered `30 days` `[S1]` alongside 2025/2026 Standard Retail context | **`success`** (`ref=2026-02-28`, `428.1 ms` ret / `1.23 s` gen, `cited=['S1']`) — auto-detected `Enterprise Hardware` scope, excluded all 6 non-matching/superseded docs, and answered **`30 days`** citing `DOC-REF-ENT` `[S1]` cleanly |
+| **Q4 (`Equal-Authority Stipend Conflict`)** | `insufficient_evidence` (`220.8 ms` ret / `0.56 s` gen, `cited=[]`) — abstained silently without surfacing the two conflicting numbers | **`success`** (`conflict=True`, `1704.2 ms` ret / `4.43 s` gen, `cited=['S1', 'S2']`) — stated both `500 USD [S1]` and `900 USD [S2]` and explained the equal-authority conflict |

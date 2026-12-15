@@ -1,4 +1,4 @@
-"""KnowledgeDecay AI — Streamlit Entry Point (Phase 8: Duplicate & Outdated Detection)."""
+"""KnowledgeDecay AI — Streamlit Entry Point (Phase 9: Advanced Temporal RAG)."""
 
 import streamlit as st
 

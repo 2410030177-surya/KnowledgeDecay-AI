@@ -73,6 +73,13 @@ class Settings(BaseSettings):
     outdated_candidate_min_similarity: float = 0.60
     outdated_nli_contradiction_threshold: float = 0.65
 
+    # Temporal RAG defaults (Phase 9)
+    temporal_top_k: int = 3
+    temporal_min_similarity: float = 0.55
+    temporal_candidate_pool_size: int = 20
+    temporal_max_candidate_pool: int = 50
+    temporal_nli_conflict_threshold: float = 0.65
+
     # Ingestion & upload limits (C drive only; kept consistent with .streamlit/config.toml)
     max_upload_size_mb: int = 25
     allowed_extensions: tuple[str, ...] = (".pdf", ".txt")

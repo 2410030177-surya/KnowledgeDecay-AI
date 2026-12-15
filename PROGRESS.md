@@ -49,7 +49,11 @@
   - [x] Implemented `src/analysis/outdated_detector.py` (`OutdatedDetector`: explicit `reference_date` lifecycle rules protecting historical, draft, future-effective, and scope-exception policies, non-version authority ranking, missing-date uncertainty, and unresolved equal-authority handling).
   - [x] Added `Duplicate & Outdated Information` tab (`ui/pages_duplicates_outdated.py`) to Streamlit 7-tab layout.
   - [x] Verified 52/52 `pytest` tests (including SQLite rollback/handle cleanup & preserved Phase 14 evaluation cases), measured RAM/latency/false-positive & false-negative behavior, and created `PHASE_8_REPORT.md`.
-- [ ] **Phase 9:** Advanced Temporal RAG engine (`llama3.2:3b`).
+- [x] **Phase 9: Advanced Temporal RAG Engine (`llama3.2:3b`)**
+  - [x] Extended `config/settings.py`, `.env.example`, and `src/db/repository.py` with `temporal_*` configuration settings (`temporal_top_k=3`, `temporal_candidate_pool_size=20`, `temporal_max_candidate_pool=50`, `temporal_nli_conflict_threshold=0.65`) and `superseded_doc_id` retrieval join.
+  - [x] Implemented `src/rag/temporal_rag.py` (`parse_temporal_query`, bounded candidate expansion, date/status/scope/supersession filtering with cycle & dangling-ref guards, historical `Archived`/`Deprecated` verification, same-scope CPU NLI authority resolution preserving equal-authority conflicts, and Phase 6 prompt sanitization / citation validation reuse).
+  - [x] Added `Advanced Temporal RAG` tab (`ui/pages_temporal_rag.py`) with optional Basic RAG side-by-side comparison to the 8-tab Streamlit UI while keeping `Ask Your Documents (Basic RAG)` intact.
+  - [x] Verified 9 new tests (`tests/test_phase9_temporal_rag.py`) + 52 existing regression tests (`61` total), added reproducible `evaluation/compare_basic_vs_temporal.py`, shared `disambiguate_mixed_insufficiency` answer safeguard, and created `PHASE_9_REPORT.md`.
 - [ ] **Phase 10:** NetworkX graph-based change impact analysis.
 - [ ] **Phase 11:** AI-generated corrections with verified citations & human approval workflow.
 - [ ] **Phase 12:** Streamlit Knowledge Health Dashboard UI.

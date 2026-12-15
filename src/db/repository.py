@@ -495,7 +495,8 @@ class DocumentRepository:
                        c.chunk_index, c.chunk_text, c.char_count, c.indexed_at,
                        d.title AS doc_title, d.original_filename, d.category,
                        d.version, d.approval_status, d.effective_start_date,
-                       d.effective_end_date, d.source_authority, d.applicable_scope
+                       d.effective_end_date, d.source_authority, d.applicable_scope,
+                       d.superseded_doc_id, d.category
                 FROM document_chunks c
                 INNER JOIN documents d ON c.doc_id = d.doc_id
                 WHERE c.faiss_id IN ({placeholders})
