@@ -660,7 +660,7 @@ def test_streamlit_temporal_rag_tab_renders(
     app_path = Path(__file__).resolve().parent.parent / "app.py"
     app = AppTest.from_file(str(app_path)).run()
     assert not app.exception
-    assert len(app.tabs) == 8
+    assert len(app.tabs) >= 8
     assert any("Advanced Temporal RAG" in h.value for h in app.subheader)
 
 

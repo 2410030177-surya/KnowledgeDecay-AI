@@ -291,3 +291,30 @@ Observed on a 7-document refund + equal-authority stipend synthetic corpus (Base
 | **Q2 (`February 2026`, Standard Retail)** | `insufficient_evidence` (`259.4 ms` ret / `0.62 s` gen, `cited=[]`) — abstained due to conflicting 7d vs 30d chunks | **`success`** (`ref=2026-02-28`, `1720.6 ms` ret / `2.36 s` gen) — answered **`7 days`** citing `DOC-REF-2026` `[S1]`; excluded expired `DOC-REF-2025`, `DOC-REF-DRAFT`, `DOC-REF-ENT`, and lower-authority contradicting `DOC-REF-FAQ` |
 | **Q3 (`Enterprise Hardware`, Feb 2026)** | `success` (`234.4 ms` ret / `2.30 s` gen) — answered `30 days` `[S1]` alongside 2025/2026 Standard Retail context | **`success`** (`ref=2026-02-28`, `428.1 ms` ret / `1.23 s` gen, `cited=['S1']`) — auto-detected `Enterprise Hardware` scope, excluded all 6 non-matching/superseded docs, and answered **`30 days`** citing `DOC-REF-ENT` `[S1]` cleanly |
 | **Q4 (`Equal-Authority Stipend Conflict`)** | `insufficient_evidence` (`220.8 ms` ret / `0.56 s` gen, `cited=[]`) — abstained silently without surfacing the two conflicting numbers | **`success`** (`conflict=True`, `1704.2 ms` ret / `4.43 s` gen, `cited=['S1', 'S2']`) — stated both `500 USD [S1]` and `900 USD [S2]` and explained the equal-authority conflict |
+
+*(Preserved Phase 9 Evaluation Note for Phase 14: On Q2 `February 2026`, `llama3.2:3b` correctly returned `7 days` citing `DOC-REF-2026 [S1]`, but extrapolated an unsupported day-counting detail: `"which implies that the refund period starts from the day after delivery, not from the date of purchase [S1]"`.)*
+
+
+---
+
+## Phase 10 Tests: Document Knowledge Graph & Change Impact Analysis (Completed — 2026-12-16)
+
+### 1. Automated Test Suite (`tests/test_phase10_graph_impact.py` + Phase 2–9 Regressions)
+
+- **Full Suite (`.venv\Scripts\python.exe -m pytest -v`):** **`65 passed in 198.96s (0:03:18)`** (`0` failed, `0` skipped — `61` Phase 2–9 regression tests + `4` Phase 10 tests).
+- **Phase 10 Tests Alone (`.venv\Scripts\python.exe -m pytest tests\test_phase10_graph_impact.py -v`):** **`4 passed in 41.66s`**.
+
+| Test | Status | Verified Observation |
+| :--- | :--- | :--- |
+| `test_empty_missing_and_circular_multi_path_graph_safety` | PASSED | Verified empty DB handling, missing `doc_id` handling, cyclic `DOC-HB <-> DOC-OPS` and diamond `DOC-PORTAL` multi-path termination with zero duplicates, `max_depth=1` vs `max_depth=2` enforcement, and zero reverse `references` propagation from leaf `DOC-PORTAL` |
+| `test_live_full_refund_dependency_graph_and_consistency` | PASSED | Built 11-doc refund + security graph; verified `explicit_metadata` (`1` `supersedes`), `machine_detected` (`references`, `outdated_against` with `pending_review`, `contradicts`, `duplicates`), `inferred_similarity` (`related_to`), and `0` `human_confirmed` edges; confirmed direct (`DOC-TRAIN`, `DOC-FAQ-OLD`) and advisory depth-2 paths (`DOC-REPL-7 -> DOC-TRAIN -> DOC-ONBOARD` and `DOC-REPL-7 -> DOC-FAQ-OLD -> DOC-MANUAL`); preserved `DOC-HIST-30`, `DOC-EXCEP-ENT`, and `DOC-IT-SEC`; verified stale-date, threshold, metadata, reindex, deletion consistency, and Plotly rendering |
+| `test_streamlit_knowledge_graph_tab_renders` | PASSED | `AppTest` rendered 9 tabs cleanly including `Knowledge Graph & Change Impact Analysis` |
+| `test_bfs_shortest_depth_beats_longer_higher_priority_path_and_uncertain_metadata` | PASSED | Verified shorter depth-1 `contradicts` edge (`DOC-A -> DOC-C`, `pending_review`) is never displaced by a longer depth-2 `references` chain (`DOC-A <- DOC-B <- DOC-C`), and missing-date/unknown-authority sources emit human-review metadata warnings |
+
+### 2. Reproducible Benchmark: Construction, BFS Latency & RAM (`evaluation/benchmark_phase10_graph.py`)
+
+Observed on the 11-document synthetic corpus (`reference_date = 2026-02-15`, `max_depth = 2`) after unloading CPU BGE & DeBERTa models prior to graph build:
+- **Graph Size & Provenance:** `11` nodes, `39` edges (`1` `explicit_metadata`: `supersedes`; `25` `machine_detected`: `4` `references`, `4` `outdated_against`, `15` `contradicts`, `2` `duplicates`; `13` `inferred_similarity`: `related_to`; **`0` `human_confirmed`**)
+- **Latency & Complexity:** Graph build **`87.63 ms`** | Level-order BFS traversal (`DOC-REPL-7`, `max_depth=2`) **`0.654 ms`** (`O(V + E)` traversal + `O(E log E)` equal-depth edge-priority sorting)
+- **Process RSS & Storage:** `590.2 MB` (after pre-scan unload) -> **`590.8 MB`** (`+0.6 MB`), GPU VRAM **`0 MiB / 4,096 MiB`** (Ollama stopped, zero AI models loaded by graph service), **`71.87 GB`** free on C drive
+- **Impact Result (`DOC-REPL-7`):** Direct (`4`: `DOC-TRAIN`, `DOC-TRAIN-DUP`, `DOC-FAQ-OLD`, advisory `DOC-FUTURE-10`); Indirect advisory (`2`: `DOC-MANUAL`, `DOC-ONBOARD`); Similarity-inferred (`1`: `DOC-DRAFT-14`); Preserved (`2` historical notices for `DOC-HIST-30`, `1` scope exception `DOC-EXCEP-ENT`, `0` unrelated IT security impacts)

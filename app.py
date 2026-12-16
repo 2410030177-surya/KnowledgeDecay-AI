@@ -1,4 +1,4 @@
-"""KnowledgeDecay AI — Streamlit Entry Point (Phase 9: Advanced Temporal RAG)."""
+"""KnowledgeDecay AI — Streamlit Entry Point (Phase 10: Knowledge Graph & Impact Analysis)."""
 
 import streamlit as st
 

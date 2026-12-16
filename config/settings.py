@@ -80,6 +80,12 @@ class Settings(BaseSettings):
     temporal_max_candidate_pool: int = 50
     temporal_nli_conflict_threshold: float = 0.65
 
+    # Knowledge graph & change impact defaults (Phase 10)
+    graph_related_min_similarity: float = 0.72
+    graph_max_related_per_doc: int = 3
+    graph_default_max_depth: int = 2
+    graph_max_visual_nodes: int = 40
+
     # Ingestion & upload limits (C drive only; kept consistent with .streamlit/config.toml)
     max_upload_size_mb: int = 25
     allowed_extensions: tuple[str, ...] = (".pdf", ".txt")

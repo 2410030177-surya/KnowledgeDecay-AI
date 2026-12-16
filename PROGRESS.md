@@ -54,7 +54,11 @@
   - [x] Implemented `src/rag/temporal_rag.py` (`parse_temporal_query`, bounded candidate expansion, date/status/scope/supersession filtering with cycle & dangling-ref guards, historical `Archived`/`Deprecated` verification, same-scope CPU NLI authority resolution preserving equal-authority conflicts, and Phase 6 prompt sanitization / citation validation reuse).
   - [x] Added `Advanced Temporal RAG` tab (`ui/pages_temporal_rag.py`) with optional Basic RAG side-by-side comparison to the 8-tab Streamlit UI while keeping `Ask Your Documents (Basic RAG)` intact.
   - [x] Verified 9 new tests (`tests/test_phase9_temporal_rag.py`) + 52 existing regression tests (`61` total), added reproducible `evaluation/compare_basic_vs_temporal.py`, shared `disambiguate_mixed_insufficiency` answer safeguard, and created `PHASE_9_REPORT.md`.
-- [ ] **Phase 10:** NetworkX graph-based change impact analysis.
+- [x] **Phase 10: NetworkX Graph-Based Change Impact Analysis**
+  - [x] Extended `config/settings.py` and `.env.example` with `graph_*` settings (`graph_related_min_similarity=0.72`, `graph_max_related_per_doc=3`, `graph_default_max_depth=2`, `graph_max_visual_nodes=40`).
+  - [x] Implemented `src/graph/knowledge_graph.py` (`KnowledgeGraphService`: NetworkX `MultiDiGraph` separating `explicit_metadata` (`supersedes`), `machine_detected` (auto `references`, `outdated_against`, `contradicts`, `duplicates`), `inferred_similarity` (`related_to`), and `human_confirmed` (`0` until reviewed); shortest-depth-first level-order BFS `O(V + E)` + `O(E log E)` frontier sorting respecting direction, cycles, multi-paths, depth limits, drafts/future/undated policies, scope exceptions, and historical preservation).
+  - [x] Added `Knowledge Graph & Change Impact` tab (`ui/pages_knowledge_graph.py`) with interactive Plotly visualization (lazy-loaded `plotly.graph_objects`), provenance badges, and separated Direct / Indirect / Similarity-Inferred views inside the 9-tab Streamlit layout.
+  - [x] Added reproducible `evaluation/benchmark_phase10_graph.py` (`87.63 ms` build, `0.654 ms` BFS, `+0.6 MB` RSS), verified **65/65** `pytest` tests (`4` Phase 10 tests + `61` Phase 2–9 regressions in `198.96s`), preserved Phase 6–9 limitation cases, and finalized `PHASE_10_REPORT.md`.
 - [ ] **Phase 11:** AI-generated corrections with verified citations & human approval workflow.
 - [ ] **Phase 12:** Streamlit Knowledge Health Dashboard UI.
 - [ ] **Phase 13:** Accuracy evaluation & benchmarking (`scikit-learn`).
