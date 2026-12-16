@@ -14,6 +14,7 @@ from src.ingestion.validators import (
     DocumentMetadataInput,
 )
 from ui.pages_contradictions import render_contradictions_tab
+from ui.pages_corrections import render_corrections_tab
 from ui.pages_duplicates_outdated import render_duplicates_outdated_tab
 from ui.pages_knowledge_graph import render_knowledge_graph_tab
 from ui.pages_llm import render_llm_test_tab
@@ -227,7 +228,18 @@ def render_ingestion_page(settings: Settings) -> None:
     repository = DocumentRepository(settings.sqlite_db_path)
     service = IngestionService(settings=settings, repository=repository)
 
-    tab_upload, tab_library, tab_search, tab_rag, tab_temporal_rag, tab_contradictions, tab_dup_outdated, tab_kg, tab_llm = st.tabs(
+    (
+        tab_upload,
+        tab_library,
+        tab_search,
+        tab_rag,
+        tab_temporal_rag,
+        tab_contradictions,
+        tab_dup_outdated,
+        tab_kg,
+        tab_corrections,
+        tab_llm,
+    ) = st.tabs(
         [
             "Upload Documents",
             "Document Library & Preview",
@@ -237,6 +249,7 @@ def render_ingestion_page(settings: Settings) -> None:
             "Contradiction Detection",
             "Duplicate & Outdated Information",
             "Knowledge Graph & Change Impact",
+            "AI Corrections & Human Review",
             "Local AI Testing",
         ]
     )
@@ -256,5 +269,7 @@ def render_ingestion_page(settings: Settings) -> None:
         render_duplicates_outdated_tab(settings=settings, repository=repository)
     with tab_kg:
         render_knowledge_graph_tab(settings=settings, repository=repository)
+    with tab_corrections:
+        render_corrections_tab(settings=settings, repository=repository)
     with tab_llm:
         render_llm_test_tab(settings=settings)

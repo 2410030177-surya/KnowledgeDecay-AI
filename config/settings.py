@@ -86,6 +86,12 @@ class Settings(BaseSettings):
     graph_default_max_depth: int = 2
     graph_max_visual_nodes: int = 40
 
+    # AI corrections & human review defaults (Phase 11)
+    correction_top_k: int = 3
+    correction_min_similarity: float = 0.50
+    correction_max_context_tokens: int = 1200
+    default_reviewer_label: str = "local_reviewer"
+
     # Ingestion & upload limits (C drive only; kept consistent with .streamlit/config.toml)
     max_upload_size_mb: int = 25
     allowed_extensions: tuple[str, ...] = (".pdf", ".txt")

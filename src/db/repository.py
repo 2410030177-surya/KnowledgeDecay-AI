@@ -1,11 +1,38 @@
 """Parameterized SQLite CRUD repository for KnowledgeDecay AI documents."""
 
+import json
 import sqlite3
+import uuid
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
 from src.db.schema import get_connection, init_db
+
+
+def _utc_now_iso() -> str:
+    return datetime.now(timezone.utc).replace(microsecond=0).isoformat()
+
+
+ALLOWED_CORRECTION_STATUSES = (
+    "pending_review",
+    "approved",
+    "edited_and_approved",
+    "rejected",
+    "needs_manual_review",
+    "stale",
+)
+ACTIVE_CORRECTION_STATUSES = (
+    "pending_review",
+    "approved",
+    "edited_and_approved",
+    "needs_manual_review",
+)
+
+
+class StaleCorrectionError(Exception):
+    """Raised when a user tries to review or approve a stale correction suggestion."""
 
 
 class DuplicateDocumentError(Exception):
@@ -78,6 +105,38 @@ class ContradictionFindingRecord:
 
 
 @dataclass(frozen=True)
+class CorrectionSuggestionRecord:
+    """One AI-generated correction suggestion stored separately from original documents."""
+
+    correction_id: str
+    finding_type: str  # "outdated", "contradiction", "duplicate", or "graph_impact"
+    finding_id: str
+    evidence_fingerprint: str
+    original_doc_id: str
+    original_chunk_id: str | None
+    original_page_number: int | None
+    original_section: str | None
+    original_passage: str
+    suggested_correction: str
+    explanation: str
+    correction_reason: str
+    supporting_citations_json: str
+    evidence_doc_ids_json: str
+    reference_date: str
+    applicable_scope: str
+    validation_warnings_json: str
+    model_id: str
+    review_status: str
+    created_at: str
+    updated_at: str
+    edited_correction: str | None = None
+    reviewer_label: str | None = None
+    review_notes: str | None = None
+    stale_reason: str | None = None
+    reviewed_at: str | None = None
+
+
+@dataclass(frozen=True)
 class DuplicateFindingRecord:
     """One exact or semantic duplicate finding preserved with source evidence."""
 
@@ -105,6 +164,38 @@ class DuplicateFindingRecord:
 
 
 @dataclass(frozen=True)
+class CorrectionSuggestionRecord:
+    """One AI-generated correction suggestion stored separately from original documents."""
+
+    correction_id: str
+    finding_type: str  # "outdated", "contradiction", "duplicate", or "graph_impact"
+    finding_id: str
+    evidence_fingerprint: str
+    original_doc_id: str
+    original_chunk_id: str | None
+    original_page_number: int | None
+    original_section: str | None
+    original_passage: str
+    suggested_correction: str
+    explanation: str
+    correction_reason: str
+    supporting_citations_json: str
+    evidence_doc_ids_json: str
+    reference_date: str
+    applicable_scope: str
+    validation_warnings_json: str
+    model_id: str
+    review_status: str
+    created_at: str
+    updated_at: str
+    edited_correction: str | None = None
+    reviewer_label: str | None = None
+    review_notes: str | None = None
+    stale_reason: str | None = None
+    reviewed_at: str | None = None
+
+
+@dataclass(frozen=True)
 class OutdatedFindingRecord:
     """One potentially outdated active statement or unresolved policy conflict."""
 
@@ -129,6 +220,38 @@ class OutdatedFindingRecord:
     reference_date: str
     review_status: str
     detected_at: str
+
+
+@dataclass(frozen=True)
+class CorrectionSuggestionRecord:
+    """One AI-generated correction suggestion stored separately from original documents."""
+
+    correction_id: str
+    finding_type: str  # "outdated", "contradiction", "duplicate", or "graph_impact"
+    finding_id: str
+    evidence_fingerprint: str
+    original_doc_id: str
+    original_chunk_id: str | None
+    original_page_number: int | None
+    original_section: str | None
+    original_passage: str
+    suggested_correction: str
+    explanation: str
+    correction_reason: str
+    supporting_citations_json: str
+    evidence_doc_ids_json: str
+    reference_date: str
+    applicable_scope: str
+    validation_warnings_json: str
+    model_id: str
+    review_status: str
+    created_at: str
+    updated_at: str
+    edited_correction: str | None = None
+    reviewer_label: str | None = None
+    review_notes: str | None = None
+    stale_reason: str | None = None
+    reviewed_at: str | None = None
 
 
 @dataclass(frozen=True)
@@ -366,11 +489,22 @@ class DocumentRepository:
                 "DELETE FROM outdated_findings WHERE outdated_doc_id = ? OR authoritative_doc_id = ?",
                 (doc_id, doc_id),
             )
+            changed_cols = ", ".join(sorted(updates.keys()))
+            self._mark_corrections_stale_for_doc_in_conn(
+                conn,
+                doc_id=doc_id,
+                stale_reason=f"Source or evidence document '{doc_id}' metadata updated ({changed_cols}).",
+            )
         return True
 
     def delete_document(self, doc_id: str) -> bool:
-        """Explicitly delete a document record and its cascaded pages and chunks."""
+        """Explicitly delete a document record and its cascaded pages/chunks while preserving audit history."""
         with get_connection(self.db_path) as conn:
+            self._mark_corrections_stale_for_doc_in_conn(
+                conn,
+                doc_id=doc_id,
+                stale_reason=f"Source or cited evidence document '{doc_id}' was deleted.",
+            )
             cursor = conn.execute("DELETE FROM documents WHERE doc_id = ?", (doc_id,))
             return cursor.rowcount > 0
 
@@ -405,6 +539,11 @@ class DocumentRepository:
                 conn.execute(
                     "DELETE FROM outdated_findings WHERE outdated_doc_id = ? OR authoritative_doc_id = ?",
                     (doc_id, doc_id),
+                )
+                self._mark_corrections_stale_for_doc_in_conn(
+                    conn,
+                    doc_id=doc_id,
+                    stale_reason=f"Document '{doc_id}' chunks were replaced/reindexed.",
                 )
             for chunk in chunks:
                 conn.execute(
@@ -633,8 +772,13 @@ class DocumentRepository:
         return [dict(row) for row in rows]
 
     def clear_contradiction_findings(self) -> int:
-        """Delete all rows in contradiction_findings (used when explicitly rebuilding scans)."""
+        """Delete all rows in contradiction_findings and mark linked active corrections stale."""
         with get_connection(self.db_path) as conn:
+            self._mark_corrections_stale_by_finding_type_in_conn(
+                conn,
+                finding_type="contradiction",
+                stale_reason="Contradiction findings were cleared or rebuilt.",
+            )
             cur = conn.execute("DELETE FROM contradiction_findings")
             return int(cur.rowcount)
 
@@ -771,8 +915,13 @@ class DocumentRepository:
         return [dict(row) for row in rows]
 
     def clear_duplicate_findings(self) -> int:
-        """Delete all rows in duplicate_findings."""
+        """Delete all rows in duplicate_findings and mark linked active corrections stale."""
         with get_connection(self.db_path) as conn:
+            self._mark_corrections_stale_by_finding_type_in_conn(
+                conn,
+                finding_type="duplicate",
+                stale_reason="Duplicate findings were cleared or rebuilt.",
+            )
             cur = conn.execute("DELETE FROM duplicate_findings")
             return int(cur.rowcount)
 
@@ -860,7 +1009,619 @@ class DocumentRepository:
         return [dict(row) for row in rows]
 
     def clear_outdated_findings(self) -> int:
-        """Delete all rows in outdated_findings."""
+        """Delete all rows in outdated_findings and mark linked active corrections stale."""
         with get_connection(self.db_path) as conn:
+            self._mark_corrections_stale_by_finding_type_in_conn(
+                conn,
+                finding_type="outdated",
+                stale_reason="Outdated findings were cleared or rebuilt.",
+            )
             cur = conn.execute("DELETE FROM outdated_findings")
             return int(cur.rowcount)
+
+    # ------------------------------------------------------------------
+    # Phase 11: AI Correction Suggestions & Human Review Audit History
+    # ------------------------------------------------------------------
+
+    @staticmethod
+    def _append_review_history_in_conn(
+        conn: sqlite3.Connection,
+        correction_id: str,
+        action: str,
+        previous_status: str | None,
+        new_status: str,
+        reviewer_label: str,
+        notes: str | None = None,
+        edited_text_snapshot: str | None = None,
+        acted_at: str | None = None,
+    ) -> None:
+        conn.execute(
+            """
+            INSERT INTO correction_review_history (
+                history_id, correction_id, action, previous_status,
+                new_status, edited_text_snapshot, reviewer_label, notes, acted_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                f"HIST-{uuid.uuid4().hex[:12].upper()}",
+                correction_id,
+                action,
+                previous_status,
+                new_status,
+                edited_text_snapshot,
+                reviewer_label.strip() or "local_reviewer",
+                notes,
+                acted_at or _utc_now_iso(),
+            ),
+        )
+
+    def _mark_corrections_stale_in_conn(
+        self,
+        conn: sqlite3.Connection,
+        rows: list[sqlite3.Row],
+        stale_reason: str,
+        actor_label: str = "system",
+    ) -> int:
+        now_iso = _utc_now_iso()
+        marked = 0
+        for row in rows:
+            prev_status = str(row["review_status"])
+            if prev_status in ("stale", "rejected"):
+                continue
+            cid = str(row["correction_id"])
+            conn.execute(
+                """
+                UPDATE correction_suggestions
+                SET review_status = 'stale', stale_reason = ?, updated_at = ?
+                WHERE correction_id = ?
+                """,
+                (stale_reason, now_iso, cid),
+            )
+            self._append_review_history_in_conn(
+                conn,
+                correction_id=cid,
+                action="marked_stale",
+                previous_status=prev_status,
+                new_status="stale",
+                reviewer_label=actor_label,
+                notes=stale_reason,
+                acted_at=now_iso,
+            )
+            marked += 1
+        return marked
+
+    def _mark_corrections_stale_for_doc_in_conn(
+        self,
+        conn: sqlite3.Connection,
+        doc_id: str,
+        stale_reason: str,
+    ) -> int:
+        candidates = conn.execute(
+            """
+            SELECT correction_id, original_doc_id, evidence_doc_ids_json, review_status
+            FROM correction_suggestions
+            WHERE review_status NOT IN ('stale', 'rejected')
+            """
+        ).fetchall()
+        matched: list[sqlite3.Row] = []
+        for row in candidates:
+            if row["original_doc_id"] == doc_id:
+                matched.append(row)
+                continue
+            try:
+                ev_ids = json.loads(row["evidence_doc_ids_json"] or "[]")
+            except json.JSONDecodeError:
+                ev_ids = []
+            if doc_id in ev_ids:
+                matched.append(row)
+        return self._mark_corrections_stale_in_conn(conn, matched, stale_reason)
+
+    def _mark_corrections_stale_by_finding_type_in_conn(
+        self,
+        conn: sqlite3.Connection,
+        finding_type: str,
+        stale_reason: str,
+    ) -> int:
+        rows = conn.execute(
+            """
+            SELECT correction_id, review_status
+            FROM correction_suggestions
+            WHERE finding_type = ? AND review_status NOT IN ('stale', 'rejected')
+            """,
+            (finding_type,),
+        ).fetchall()
+        return self._mark_corrections_stale_in_conn(conn, rows, stale_reason)
+
+    def get_contradiction_finding(self, finding_id: str) -> dict[str, Any] | None:
+        """Fetch a single contradiction finding joined with both document titles."""
+        items = self.list_contradiction_findings()
+        return next((item for item in items if item["finding_id"] == finding_id), None)
+
+    def get_duplicate_finding(self, finding_id: str) -> dict[str, Any] | None:
+        """Fetch a single duplicate finding joined with both document titles."""
+        items = self.list_duplicate_findings()
+        return next((item for item in items if item["finding_id"] == finding_id), None)
+
+    def get_outdated_finding(self, finding_id: str) -> dict[str, Any] | None:
+        """Fetch a single outdated finding joined with both document metadata."""
+        items = self.list_outdated_findings()
+        return next((item for item in items if item["finding_id"] == finding_id), None)
+
+    def find_active_correction(
+        self,
+        finding_type: str,
+        finding_id: str,
+        evidence_fingerprint: str,
+    ) -> dict[str, Any] | None:
+        """Return an existing active (non-stale, non-rejected) suggestion for identical evidence."""
+        with get_connection(self.db_path) as conn:
+            row = conn.execute(
+                """
+                SELECT *
+                FROM correction_suggestions
+                WHERE finding_type = ?
+                  AND finding_id = ?
+                  AND evidence_fingerprint = ?
+                  AND review_status IN ('pending_review', 'needs_manual_review', 'approved', 'edited_and_approved')
+                ORDER BY created_at DESC
+                LIMIT 1
+                """,
+                (finding_type, finding_id, evidence_fingerprint),
+            ).fetchone()
+        return dict(row) if row is not None else None
+
+    def create_correction_suggestion(
+        self,
+        record: CorrectionSuggestionRecord,
+        initial_action: str = "generated",
+        actor_label: str = "system_ai",
+        notes: str | None = None,
+    ) -> str:
+        """Insert a new unapproved suggestion and append an immutable creation audit event."""
+        if record.review_status not in ("pending_review", "needs_manual_review"):
+            raise ValueError(
+                f"Initial AI suggestion status must be pending_review or needs_manual_review, got '{record.review_status}'."
+            )
+
+        with get_connection(self.db_path) as conn:
+            # Any prior active suggestion for this finding whose evidence/date changed becomes stale.
+            prior_rows = conn.execute(
+                """
+                SELECT correction_id, review_status
+                FROM correction_suggestions
+                WHERE finding_type = ? AND finding_id = ?
+                  AND evidence_fingerprint != ?
+                  AND review_status NOT IN ('stale', 'rejected')
+                """,
+                (record.finding_type, record.finding_id, record.evidence_fingerprint),
+            ).fetchall()
+            self._mark_corrections_stale_in_conn(
+                conn,
+                prior_rows,
+                stale_reason=(
+                    f"Superseded by newly generated suggestion at reference_date {record.reference_date} "
+                    "or updated evidence fingerprint."
+                ),
+                actor_label=actor_label,
+            )
+
+            conn.execute(
+                """
+                INSERT INTO correction_suggestions (
+                    correction_id, finding_type, finding_id, evidence_fingerprint,
+                    original_doc_id, original_chunk_id, original_page_number, original_section,
+                    original_passage, suggested_correction, edited_correction,
+                    explanation, correction_reason, supporting_citations_json,
+                    evidence_doc_ids_json, reference_date, applicable_scope,
+                    validation_warnings_json, model_id, review_status,
+                    reviewer_label, review_notes, stale_reason,
+                    created_at, reviewed_at, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    record.correction_id,
+                    record.finding_type,
+                    record.finding_id,
+                    record.evidence_fingerprint,
+                    record.original_doc_id,
+                    record.original_chunk_id,
+                    record.original_page_number,
+                    record.original_section,
+                    record.original_passage,
+                    record.suggested_correction,
+                    record.edited_correction,
+                    record.explanation,
+                    record.correction_reason,
+                    record.supporting_citations_json,
+                    record.evidence_doc_ids_json,
+                    record.reference_date,
+                    record.applicable_scope,
+                    record.validation_warnings_json,
+                    record.model_id,
+                    record.review_status,
+                    record.reviewer_label,
+                    record.review_notes,
+                    record.stale_reason,
+                    record.created_at,
+                    record.reviewed_at,
+                    record.updated_at,
+                ),
+            )
+            self._append_review_history_in_conn(
+                conn,
+                correction_id=record.correction_id,
+                action=initial_action,
+                previous_status=None,
+                new_status=record.review_status,
+                reviewer_label=actor_label,
+                notes=notes,
+                acted_at=record.created_at,
+            )
+        return record.correction_id
+
+    def get_correction_suggestion(self, correction_id: str) -> dict[str, Any] | None:
+        """Fetch one correction suggestion by ID."""
+        with get_connection(self.db_path) as conn:
+            row = conn.execute(
+                "SELECT * FROM correction_suggestions WHERE correction_id = ?",
+                (correction_id,),
+            ).fetchone()
+        return dict(row) if row is not None else None
+
+    def list_correction_suggestions(
+        self,
+        review_status: str | None = None,
+        finding_type: str | None = None,
+    ) -> list[dict[str, Any]]:
+        """List stored correction suggestions ordered by most recently updated."""
+        query = "SELECT * FROM correction_suggestions"
+        clauses: list[str] = []
+        params: list[Any] = []
+        if review_status:
+            clauses.append("review_status = ?")
+            params.append(review_status)
+        if finding_type:
+            clauses.append("finding_type = ?")
+            params.append(finding_type)
+        if clauses:
+            query += " WHERE " + " AND ".join(clauses)
+        query += " ORDER BY updated_at DESC, created_at DESC"
+        with get_connection(self.db_path) as conn:
+            rows = conn.execute(query, params).fetchall()
+        return [dict(row) for row in rows]
+
+    def get_correction_review_history(self, correction_id: str) -> list[dict[str, Any]]:
+        """Return ordered audit history events for a single correction suggestion."""
+        with get_connection(self.db_path) as conn:
+            rows = conn.execute(
+                """
+                SELECT *
+                FROM correction_review_history
+                WHERE correction_id = ?
+                ORDER BY acted_at ASC, rowid ASC
+                """,
+                (correction_id,),
+            ).fetchall()
+        return [dict(row) for row in rows]
+
+    def get_correction_summary_counts(self) -> dict[str, int]:
+        """Return counts grouped by review_status for summary UI metrics."""
+        counts = {status: 0 for status in ALLOWED_CORRECTION_STATUSES}
+        with get_connection(self.db_path) as conn:
+            rows = conn.execute(
+                "SELECT review_status, COUNT(*) AS cnt FROM correction_suggestions GROUP BY review_status"
+            ).fetchall()
+        for row in rows:
+            counts[str(row["review_status"])] = int(row["cnt"])
+        counts["total"] = sum(counts.values())
+        return counts
+
+    @staticmethod
+    def _merge_edit_warnings(
+        existing_warnings_json: str,
+        edited_text: str,
+        original_passage: str,
+        supporting_citations_json: str,
+    ) -> str:
+        from src.rag.correction_engine import validate_human_edit_warnings
+
+        try:
+            existing = list(json.loads(existing_warnings_json or "[]"))
+        except json.JSONDecodeError:
+            existing = []
+        # Strip prior human-edit warnings before recomputing for the latest edited text.
+        base = [w for w in existing if not str(w).startswith("Human-edited text ") and "without supporting evidence" not in str(w)]
+        new_warnings = validate_human_edit_warnings(
+            edited_text=edited_text,
+            original_passage=original_passage,
+            supporting_citations_json=supporting_citations_json,
+        )
+        for w in new_warnings:
+            if w not in base:
+                base.append(w)
+        return json.dumps(base)
+
+    def _find_stale_reason_in_conn(
+        self,
+        conn: sqlite3.Connection,
+        row: sqlite3.Row,
+    ) -> str | None:
+        """Recheck inside SQLite whether source docs, chunk, or finding vanished out-of-band."""
+        orig_doc = str(row["original_doc_id"])
+        if conn.execute("SELECT 1 FROM documents WHERE doc_id = ?", (orig_doc,)).fetchone() is None:
+            return f"Original document '{orig_doc}' no longer exists."
+
+        try:
+            ev_ids = json.loads(row["evidence_doc_ids_json"] or "[]")
+        except json.JSONDecodeError:
+            ev_ids = []
+        for did in ev_ids:
+            if conn.execute("SELECT 1 FROM documents WHERE doc_id = ?", (did,)).fetchone() is None:
+                return f"Supporting evidence document '{did}' no longer exists."
+
+        orig_chunk_id = row["original_chunk_id"]
+        if orig_chunk_id:
+            if (
+                conn.execute(
+                    "SELECT 1 FROM document_chunks WHERE chunk_id = ?", (orig_chunk_id,)
+                ).fetchone()
+                is None
+            ):
+                return f"Original chunk '{orig_chunk_id}' no longer exists (document reindexed or removed)."
+
+        ftype = str(row["finding_type"])
+        fid = str(row["finding_id"])
+        table_map = {
+            "outdated": "outdated_findings",
+            "contradiction": "contradiction_findings",
+            "duplicate": "duplicate_findings",
+        }
+        table = table_map.get(ftype)
+        if table is not None:
+            if conn.execute(f"SELECT 1 FROM {table} WHERE finding_id = ?", (fid,)).fetchone() is None:
+                return f"Linked {ftype} finding '{fid}' no longer exists in SQLite."
+        return None
+
+    def save_edited_correction(
+        self,
+        correction_id: str,
+        edited_text: str,
+        reviewer_label: str = "local_reviewer",
+        notes: str = "",
+    ) -> dict[str, Any]:
+        """Persist human-edited text WITHOUT approving the suggestion or overwriting original AI text."""
+        cleaned_edit = (edited_text or "").strip()
+        if not cleaned_edit:
+            raise ValueError("Edited correction text cannot be empty.")
+
+        now_iso = _utc_now_iso()
+        reviewer = (reviewer_label or "").strip() or "local_reviewer"
+        cleaned_notes = notes.strip()
+        with get_connection(self.db_path) as conn:
+            row = conn.execute(
+                "SELECT * FROM correction_suggestions WHERE correction_id = ?",
+                (correction_id,),
+            ).fetchone()
+            if row is None:
+                raise DocumentNotFoundError(f"Correction '{correction_id}' was not found.")
+            prev_status = str(row["review_status"])
+            if prev_status == "stale":
+                raise StaleCorrectionError(
+                    "Cannot edit a stale correction suggestion; regenerate against current evidence."
+                )
+            if prev_status == "rejected":
+                raise ValueError("Cannot edit a rejected correction suggestion.")
+
+            # Idempotency guard: avoid duplicate history rows on repeated identical Save clicks.
+            if (
+                cleaned_edit == (row["edited_correction"] or "").strip()
+                and cleaned_notes == (row["review_notes"] or "").strip()
+                and prev_status in ("pending_review", "needs_manual_review")
+            ):
+                return dict(row)
+
+            updated_warnings_json = self._merge_edit_warnings(
+                existing_warnings_json=str(row["validation_warnings_json"]),
+                edited_text=cleaned_edit,
+                original_passage=str(row["original_passage"]),
+                supporting_citations_json=str(row["supporting_citations_json"]),
+            )
+            # Editing an already-approved suggestion resets it to pending_review so re-approval is explicit.
+            next_status = "pending_review" if prev_status in ("approved", "edited_and_approved", "pending_review") else prev_status
+            conn.execute(
+                """
+                UPDATE correction_suggestions
+                SET edited_correction = ?, review_status = ?, reviewer_label = ?,
+                    review_notes = ?, validation_warnings_json = ?, updated_at = ?
+                WHERE correction_id = ?
+                """,
+                (
+                    cleaned_edit,
+                    next_status,
+                    reviewer,
+                    cleaned_notes or row["review_notes"],
+                    updated_warnings_json,
+                    now_iso,
+                    correction_id,
+                ),
+            )
+            self._append_review_history_in_conn(
+                conn,
+                correction_id=correction_id,
+                action="edited",
+                previous_status=prev_status,
+                new_status=next_status,
+                edited_text_snapshot=cleaned_edit,
+                reviewer_label=reviewer,
+                notes=cleaned_notes or "Saved human draft edit without approval.",
+                acted_at=now_iso,
+            )
+        return self.get_correction_suggestion(correction_id)  # type: ignore[return-value]
+
+    def approve_correction(
+        self,
+        correction_id: str,
+        reviewer_label: str = "local_reviewer",
+        notes: str = "",
+        edited_text: str | None = None,
+    ) -> dict[str, Any]:
+        """Explicitly approve (or edit-and-approve) a non-stale correction suggestion."""
+        now_iso = _utc_now_iso()
+        reviewer = (reviewer_label or "").strip() or "local_reviewer"
+        cleaned_notes = notes.strip()
+        stale_detected_reason: str | None = None
+
+        with get_connection(self.db_path) as conn:
+            row = conn.execute(
+                "SELECT * FROM correction_suggestions WHERE correction_id = ?",
+                (correction_id,),
+            ).fetchone()
+            if row is None:
+                raise DocumentNotFoundError(f"Correction '{correction_id}' was not found.")
+            prev_status = str(row["review_status"])
+            if prev_status == "stale":
+                raise StaleCorrectionError(
+                    f"Cannot approve stale correction '{correction_id}': {row['stale_reason'] or 'Underlying evidence changed.'}"
+                )
+            if prev_status == "rejected":
+                raise ValueError("Cannot approve a rejected correction suggestion; generate a fresh suggestion instead.")
+
+            # Recheck live evidence freshness atomically inside the approval transaction before committing.
+            stale_detected_reason = self._find_stale_reason_in_conn(conn, row)
+            if stale_detected_reason is not None:
+                self._mark_corrections_stale_in_conn(
+                    conn,
+                    [row],
+                    stale_reason=stale_detected_reason,
+                    actor_label=reviewer,
+                )
+            else:
+                cleaned_edit = edited_text.strip() if edited_text is not None else None
+                effective_edit = cleaned_edit if cleaned_edit else row["edited_correction"]
+
+                if prev_status == "needs_manual_review" and not effective_edit:
+                    raise ValueError(
+                        "Suggestions marked 'needs_manual_review' cannot be approved as-is; "
+                        "enter a verified human edit before approving, or reject it."
+                    )
+
+                # Idempotency guard against repeated Approve button clicks without changes.
+                current_text = (row["edited_correction"] or row["suggested_correction"]).strip()
+                if prev_status in ("approved", "edited_and_approved") and (
+                    cleaned_edit is None or cleaned_edit == current_text
+                ):
+                    return dict(row)
+
+                if effective_edit and effective_edit.strip() != str(row["suggested_correction"]).strip():
+                    next_status = "edited_and_approved"
+                    action = "edited_and_approved"
+                    updated_warnings_json = self._merge_edit_warnings(
+                        existing_warnings_json=str(row["validation_warnings_json"]),
+                        edited_text=effective_edit,
+                        original_passage=str(row["original_passage"]),
+                        supporting_citations_json=str(row["supporting_citations_json"]),
+                    )
+                else:
+                    next_status = "approved"
+                    action = "approved"
+                    effective_edit = row["edited_correction"]
+                    updated_warnings_json = str(row["validation_warnings_json"])
+
+                conn.execute(
+                    """
+                    UPDATE correction_suggestions
+                    SET edited_correction = ?, review_status = ?, reviewer_label = ?,
+                        review_notes = ?, validation_warnings_json = ?, reviewed_at = ?, updated_at = ?
+                    WHERE correction_id = ?
+                    """,
+                    (
+                        effective_edit,
+                        next_status,
+                        reviewer,
+                        cleaned_notes or row["review_notes"],
+                        updated_warnings_json,
+                        now_iso,
+                        now_iso,
+                        correction_id,
+                    ),
+                )
+                self._append_review_history_in_conn(
+                    conn,
+                    correction_id=correction_id,
+                    action=action,
+                    previous_status=prev_status,
+                    new_status=next_status,
+                    edited_text_snapshot=effective_edit,
+                    reviewer_label=reviewer,
+                    notes=cleaned_notes or f"Explicit human review action: {action}.",
+                    acted_at=now_iso,
+                )
+
+        if stale_detected_reason is not None:
+            raise StaleCorrectionError(
+                f"Cannot approve correction '{correction_id}': {stale_detected_reason}"
+            )
+        return self.get_correction_suggestion(correction_id)  # type: ignore[return-value]
+
+    def reject_correction(
+        self,
+        correction_id: str,
+        reviewer_label: str = "local_reviewer",
+        notes: str = "",
+    ) -> dict[str, Any]:
+        """Explicitly reject a non-stale, non-approved correction suggestion."""
+        now_iso = _utc_now_iso()
+        reviewer = (reviewer_label or "").strip() or "local_reviewer"
+        cleaned_notes = notes.strip()
+        with get_connection(self.db_path) as conn:
+            row = conn.execute(
+                "SELECT * FROM correction_suggestions WHERE correction_id = ?",
+                (correction_id,),
+            ).fetchone()
+            if row is None:
+                raise DocumentNotFoundError(f"Correction '{correction_id}' was not found.")
+            prev_status = str(row["review_status"])
+            if prev_status == "stale":
+                raise StaleCorrectionError("Correction suggestion is already marked stale.")
+            if prev_status in ("approved", "edited_and_approved"):
+                raise ValueError(
+                    "Cannot reject an already-approved correction directly; edit it first to return to pending review."
+                )
+            if prev_status == "rejected":
+                # Idempotent guard against repeated Reject clicks.
+                return dict(row)
+
+            conn.execute(
+                """
+                UPDATE correction_suggestions
+                SET review_status = 'rejected', reviewer_label = ?,
+                    review_notes = ?, reviewed_at = ?, updated_at = ?
+                WHERE correction_id = ?
+                """,
+                (reviewer, cleaned_notes or row["review_notes"], now_iso, now_iso, correction_id),
+            )
+            self._append_review_history_in_conn(
+                conn,
+                correction_id=correction_id,
+                action="rejected",
+                previous_status=prev_status,
+                new_status="rejected",
+                reviewer_label=reviewer,
+                notes=cleaned_notes or "Explicit human rejection.",
+                acted_at=now_iso,
+            )
+        return self.get_correction_suggestion(correction_id)  # type: ignore[return-value]
+
+    def mark_correction_stale(
+        self,
+        correction_id: str,
+        stale_reason: str,
+        actor_label: str = "system",
+    ) -> int:
+        """Mark a single correction suggestion stale and append audit history."""
+        with get_connection(self.db_path) as conn:
+            rows = conn.execute(
+                "SELECT correction_id, review_status FROM correction_suggestions WHERE correction_id = ?",
+                (correction_id,),
+            ).fetchall()
+            return self._mark_corrections_stale_in_conn(conn, rows, stale_reason, actor_label=actor_label)

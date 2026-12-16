@@ -161,6 +161,53 @@ CREATE TABLE IF NOT EXISTS outdated_findings (
 );
 """
 
+# Stored separately from uploaded documents without ON DELETE CASCADE so deleted sources preserve audit history.
+CORRECTION_SUGGESTIONS_TABLE_SQL = """
+CREATE TABLE IF NOT EXISTS correction_suggestions (
+    correction_id TEXT PRIMARY KEY,
+    finding_type TEXT NOT NULL,
+    finding_id TEXT NOT NULL,
+    evidence_fingerprint TEXT NOT NULL,
+    original_doc_id TEXT NOT NULL,
+    original_chunk_id TEXT,
+    original_page_number INTEGER,
+    original_section TEXT,
+    original_passage TEXT NOT NULL,
+    suggested_correction TEXT NOT NULL,
+    edited_correction TEXT,
+    explanation TEXT NOT NULL,
+    correction_reason TEXT NOT NULL,
+    supporting_citations_json TEXT NOT NULL,
+    evidence_doc_ids_json TEXT NOT NULL,
+    reference_date TEXT NOT NULL,
+    applicable_scope TEXT NOT NULL,
+    validation_warnings_json TEXT NOT NULL,
+    model_id TEXT NOT NULL,
+    review_status TEXT NOT NULL DEFAULT 'pending_review',
+    reviewer_label TEXT,
+    review_notes TEXT,
+    stale_reason TEXT,
+    created_at TEXT NOT NULL,
+    reviewed_at TEXT,
+    updated_at TEXT NOT NULL
+);
+"""
+
+CORRECTION_REVIEW_HISTORY_TABLE_SQL = """
+CREATE TABLE IF NOT EXISTS correction_review_history (
+    history_id TEXT PRIMARY KEY,
+    correction_id TEXT NOT NULL,
+    action TEXT NOT NULL,
+    previous_status TEXT,
+    new_status TEXT NOT NULL,
+    edited_text_snapshot TEXT,
+    reviewer_label TEXT NOT NULL,
+    notes TEXT,
+    acted_at TEXT NOT NULL,
+    FOREIGN KEY (correction_id) REFERENCES correction_suggestions (correction_id) ON DELETE RESTRICT
+);
+"""
+
 INDEXES_SQL = (
     "CREATE INDEX IF NOT EXISTS idx_documents_sha256 ON documents (sha256_hash);",
     "CREATE INDEX IF NOT EXISTS idx_documents_category ON documents (category);",
@@ -175,6 +222,10 @@ INDEXES_SQL = (
     "CREATE INDEX IF NOT EXISTS idx_dup_findings_type ON duplicate_findings (finding_type);",
     "CREATE INDEX IF NOT EXISTS idx_outdated_findings_docs ON outdated_findings (outdated_doc_id, authoritative_doc_id);",
     "CREATE INDEX IF NOT EXISTS idx_outdated_findings_type ON outdated_findings (finding_type);",
+    "CREATE INDEX IF NOT EXISTS idx_corr_status ON correction_suggestions (review_status);",
+    "CREATE INDEX IF NOT EXISTS idx_corr_finding ON correction_suggestions (finding_type, finding_id);",
+    "CREATE INDEX IF NOT EXISTS idx_corr_orig_doc ON correction_suggestions (original_doc_id);",
+    "CREATE INDEX IF NOT EXISTS idx_corr_history_corr_id ON correction_review_history (correction_id);",
 )
 
 
@@ -202,5 +253,7 @@ def init_db(db_path: Path) -> None:
         conn.execute(SCAN_STATE_TABLE_SQL)
         conn.execute(DUPLICATE_FINDINGS_TABLE_SQL)
         conn.execute(OUTDATED_FINDINGS_TABLE_SQL)
+        conn.execute(CORRECTION_SUGGESTIONS_TABLE_SQL)
+        conn.execute(CORRECTION_REVIEW_HISTORY_TABLE_SQL)
         for index_sql in INDEXES_SQL:
             conn.execute(index_sql)

@@ -1,4 +1,4 @@
-"""KnowledgeDecay AI — Streamlit Entry Point (Phase 10: Knowledge Graph & Impact Analysis)."""
+"""KnowledgeDecay AI — Streamlit Entry Point (Phase 11: AI Corrections & Human Review)."""
 
 import streamlit as st
 

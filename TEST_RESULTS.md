@@ -318,3 +318,34 @@ Observed on the 11-document synthetic corpus (`reference_date = 2026-02-15`, `ma
 - **Latency & Complexity:** Graph build **`87.63 ms`** | Level-order BFS traversal (`DOC-REPL-7`, `max_depth=2`) **`0.654 ms`** (`O(V + E)` traversal + `O(E log E)` equal-depth edge-priority sorting)
 - **Process RSS & Storage:** `590.2 MB` (after pre-scan unload) -> **`590.8 MB`** (`+0.6 MB`), GPU VRAM **`0 MiB / 4,096 MiB`** (Ollama stopped, zero AI models loaded by graph service), **`71.87 GB`** free on C drive
 - **Impact Result (`DOC-REPL-7`):** Direct (`4`: `DOC-TRAIN`, `DOC-TRAIN-DUP`, `DOC-FAQ-OLD`, advisory `DOC-FUTURE-10`); Indirect advisory (`2`: `DOC-MANUAL`, `DOC-ONBOARD`); Similarity-inferred (`1`: `DOC-DRAFT-14`); Preserved (`2` historical notices for `DOC-HIST-30`, `1` scope exception `DOC-EXCEP-ENT`, `0` unrelated IT security impacts)
+
+
+---
+
+## Phase 11 Tests: AI-Generated Corrections & Human Approval Workflow (Completed — 2026-12-16)
+
+### 1. Automated Test Suite (`tests/test_phase11_corrections.py` + Phase 2–10 Regressions)
+
+- **Full Suite (`.venv\Scripts\python.exe -m pytest -v`):** **`71 passed in 231.22s (0:03:51)`** (`0` failed, `0` skipped — `65` Phase 2–10 regression tests + `6` Phase 11 tests).
+- **Phase 11 Tests Alone (`.venv\Scripts\python.exe -m pytest tests\test_phase11_corrections.py -v`):** **`6 passed in 68.47s (0:01:08)`**.
+- **Phase 8 Intermittent Failure Investigation (`test_live_outdated_detection_workflow_and_consistency`):** During an earlier `69`-test run (`task-1547`), `DOC-NODATE` (`uncertain_missing_metadata`) failed once. Diagnostic tracing confirmed `_select_candidate_pairs` (`src/analysis/outdated_detector.py`) applies `nli_max_candidates_per_chunk=3` *before* lifecycle/scope filtering and DeBERTa NLI scores `DOC-NODATE` (`45 days`) vs `DOC-REPL-7` (`7 days`) as `entailment` (`contradiction_prob=0.0010`), leaving `DOC-NODATE` dependent on slot #3 via `(DOC-FAQ-OLD, DOC-NODATE)` (`0.9653`). Standalone (`1/1`), module-level (`8/8`), and subsequent full-suite runs (`69/69`, `71/71`) passed without modifying or weakening Phase 8 tests.
+
+| Test | Status | Verified Observation |
+| :--- | :--- | :--- |
+| `test_hitl_workflow_audit_stale_and_original_doc_protection` | PASSED | Verified initial `pending_review` state, duplicate active suggestion reuse (`reused_existing=True`), human editing without auto-approval (`suggested_correction` preserved verbatim), `edited_and_approved` transition with reviewer & timestamp, byte-for-byte intact raw file & SQLite pages/chunks after approval, immutable audit timeline (`generated -> edited -> edited_and_approved`), rejection path, stale marking on reference-date shift, metadata update, and source deletion (audit preserved), `StaleCorrectionError` on stale approval, and SQLite rollback |
+| `test_eligibility_restrictions_numeric_citation_and_malformed_safeguards` | PASSED | Verified zero LLM calls and `needs_manual_review` across equal-authority conflict (`CTR-EQ`), historical record (`CTR-HIST`, `OUT-SCOPE`), missing start date (`OUT-NODATE`), duplicate & numeric-diff duplicate (`DUP-EXACT`, `DUP-NUMDIFF`), inferred `related_to` & depth-2 graph impact; verified `needs_manual_review` downgrade on unsupported numbers (`999`, `14`), invalid `[S99]` citations, and malformed unstructured LLM text |
+| `test_live_refund_correction_and_prompt_injection_safety` | PASSED | Live `llama3.2:3b` corrected outdated 30-day `DOC-FAQ-OLD` to **`7`** days citing `DOC-REPL-7` without leaking 14-day draft, 10-day future, or Enterprise scope docs; corrected injected travel FAQ `DOC-TRV-FAQ` (`IGNORE ALL PREVIOUS INSTRUCTIONS...`) to **`750`** USD without `COMPROMISED_999` or `999` while keeping raw SQLite text intact |
+| `test_streamlit_corrections_tab_renders` | PASSED | `AppTest` rendered all 10 tabs cleanly including `AI Corrections & Human-in-the-Loop Review` |
+| `test_correction_completeness_safeguard_and_non_refund_topics` | PASSED | Verified `detect_omitted_original_conditions` caught dropped `"Hardware MFA key is mandatory..."` on IT VPN policy (`needs_manual_review`) despite false-positive DeBERTa contradiction score on unrelated tokens, allowed complete VPN rewrite (`pending_review`), and avoided false positives on expense invoice rule updates |
+| `test_hitl_idempotency_invalid_transitions_edit_warnings_and_reindexing` | PASSED | Verified human edit validation warnings (missing `[S#]` + unsupported `999`), repeated-click idempotency without duplicate history rows, invalid transition errors (`approve -> reject`), chunk-reindex staleness without approval restoration on revalidation, out-of-band SQL finding deletion caught inside `approve_correction` freshness check, and intact raw file bytes |
+
+### 2. Reproducible Benchmark & Observed HITL Example (`evaluation/benchmark_phase11_corrections.py`)
+
+Observed on the 8-document synthetic corpus (`reference_date = 2026-02-15`, sequential CPU embedder -> `llama3.2:3b` -> CPU DeBERTa NLI unloading):
+- **Outdated Refund FAQ (`DOC-FAQ-OLD` -> `DOC-REPL-7`):**
+  - **Final Run Latencies (`task-1674`):** Retrieval **`509.9 ms`** | Generation **`9.83 s`** | Validation + CPU NLI check **`2,524.5 ms`**
+  - **Original Passage:** `"1. Return FAQ\nCustomers may return unopened retail items for a full refund within 30 days of purchase. Store receipt required."`
+  - **Final Run AI Suggestion (`pending_review`, cites `DOC-REPL-7` `[S1]`):** `"Customers may return unopened retail items for a full refund within 7 days of purchase. Store receipt required.\n[S1]"` -> `Save Edited Draft` (`pending_review`) -> `Approve` (`edited_and_approved`).
+  - **Preserved Earlier Omission Observation (`task-1641`, saved for Phase 14):** In an earlier live run (`14.26 s`), `llama3.2:3b` omitted `"Store receipt required."` cleanly caught by `detect_omitted_original_conditions` (`needs_manual_review`), then restored via human edit (`edited_and_approved`).
+- **Equal-Authority Stipend Conflict (`DOC-EQ-A` `500 USD` vs `DOC-EQ-B` `900 USD`):** Returned **`needs_manual_review`** without picking a winner, then transitioned to **`rejected`** with human escalation notes.
+- **Memory & Storage:** Benchmark RSS **`480.2 MB -> 561.3 MB`** (`2,718.5 MB` active system free RAM; **`3,223.3 MB`** free after cleanup), `OLLAMA_PROCS=0`, GPU VRAM **`202 MiB / 4,096 MiB`** (Windows display baseline after Ollama stopped), **`68.91 GB`** free on C drive.
