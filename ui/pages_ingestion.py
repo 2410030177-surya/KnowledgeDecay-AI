@@ -15,12 +15,14 @@ from src.ingestion.validators import (
 )
 from ui.pages_contradictions import render_contradictions_tab
 from ui.pages_corrections import render_corrections_tab
+from ui.pages_dashboard import render_dashboard_page
 from ui.pages_duplicates_outdated import render_duplicates_outdated_tab
 from ui.pages_knowledge_graph import render_knowledge_graph_tab
 from ui.pages_llm import render_llm_test_tab
 from ui.pages_rag import render_rag_tab
 from ui.pages_search import render_search_tab
 from ui.pages_temporal_rag import render_temporal_rag_tab
+from ui.theme import NAV_PAGES, inject_enterprise_styles, render_app_header
 
 
 def _render_upload_tab(
@@ -224,52 +226,45 @@ def _render_library_tab(repository: DocumentRepository) -> None:
 
 
 def render_ingestion_page(settings: Settings) -> None:
-    """Initialize SQLite repository and render ingestion, search, and local AI test tabs."""
+    """Initialize SQLite repository and render sidebar navigation across all KnowledgeDecay AI pages."""
     repository = DocumentRepository(settings.sqlite_db_path)
     service = IngestionService(settings=settings, repository=repository)
 
-    (
-        tab_upload,
-        tab_library,
-        tab_search,
-        tab_rag,
-        tab_temporal_rag,
-        tab_contradictions,
-        tab_dup_outdated,
-        tab_kg,
-        tab_corrections,
-        tab_llm,
-    ) = st.tabs(
-        [
-            "Upload Documents",
-            "Document Library & Preview",
-            "Indexing & Semantic Search",
-            "Ask Your Documents (Basic RAG)",
-            "Advanced Temporal RAG",
-            "Contradiction Detection",
-            "Duplicate & Outdated Information",
-            "Knowledge Graph & Change Impact",
-            "AI Corrections & Human Review",
-            "Local AI Testing",
-        ]
+    inject_enterprise_styles()
+    st.sidebar.markdown("### KnowledgeDecay AI")
+    st.sidebar.caption("Local C-Drive Workspace | Privacy-First Mode")
+
+    if "kd_nav_page" not in st.session_state or st.session_state["kd_nav_page"] not in NAV_PAGES:
+        st.session_state["kd_nav_page"] = NAV_PAGES[0]
+
+    selected_page = st.sidebar.radio(
+        "Workspace Sections",
+        NAV_PAGES,
+        key="kd_nav_page",
     )
-    with tab_upload:
-        _render_upload_tab(settings=settings, service=service, repository=repository)
-    with tab_library:
-        _render_library_tab(repository=repository)
-    with tab_search:
+    render_app_header(selected_page)
+
+    if selected_page == "Knowledge Health Dashboard":
+        render_dashboard_page(settings=settings, repository=repository)
+    elif selected_page == "Document Management":
+        tab_upload, tab_library = st.tabs(["Upload Documents", "Document Library & Preview"])
+        with tab_upload:
+            _render_upload_tab(settings=settings, service=service, repository=repository)
+        with tab_library:
+            _render_library_tab(repository=repository)
+    elif selected_page == "Semantic Search":
         render_search_tab(settings=settings, repository=repository)
-    with tab_rag:
+    elif selected_page == "Basic RAG":
         render_rag_tab(settings=settings, repository=repository)
-    with tab_temporal_rag:
+    elif selected_page == "Advanced Temporal RAG":
         render_temporal_rag_tab(settings=settings, repository=repository)
-    with tab_contradictions:
+    elif selected_page == "Contradiction Detection":
         render_contradictions_tab(settings=settings, repository=repository)
-    with tab_dup_outdated:
+    elif selected_page == "Duplicate & Outdated Detection":
         render_duplicates_outdated_tab(settings=settings, repository=repository)
-    with tab_kg:
+    elif selected_page == "Knowledge Graph & Change Impact":
         render_knowledge_graph_tab(settings=settings, repository=repository)
-    with tab_corrections:
+    elif selected_page == "AI Corrections & Human Review":
         render_corrections_tab(settings=settings, repository=repository)
-    with tab_llm:
+    elif selected_page == "Local AI & System Status":
         render_llm_test_tab(settings=settings)

@@ -490,6 +490,7 @@ class DocumentRepository:
                 (doc_id, doc_id),
             )
             changed_cols = ", ".join(sorted(updates.keys()))
+            self._invalidate_doc_from_assessed_scan_states_in_conn(conn, doc_id)
             self._mark_corrections_stale_for_doc_in_conn(
                 conn,
                 doc_id=doc_id,
@@ -500,6 +501,7 @@ class DocumentRepository:
     def delete_document(self, doc_id: str) -> bool:
         """Explicitly delete a document record and its cascaded pages/chunks while preserving audit history."""
         with get_connection(self.db_path) as conn:
+            self._invalidate_doc_from_assessed_scan_states_in_conn(conn, doc_id)
             self._mark_corrections_stale_for_doc_in_conn(
                 conn,
                 doc_id=doc_id,
@@ -540,6 +542,7 @@ class DocumentRepository:
                     "DELETE FROM outdated_findings WHERE outdated_doc_id = ? OR authoritative_doc_id = ?",
                     (doc_id, doc_id),
                 )
+                self._invalidate_doc_from_assessed_scan_states_in_conn(conn, doc_id)
                 self._mark_corrections_stale_for_doc_in_conn(
                     conn,
                     doc_id=doc_id,
@@ -771,6 +774,40 @@ class DocumentRepository:
             rows = conn.execute(query, params).fetchall()
         return [dict(row) for row in rows]
 
+    @staticmethod
+    def _invalidate_doc_from_assessed_scan_states_in_conn(
+        conn: sqlite3.Connection,
+        doc_id: str,
+    ) -> None:
+        """Remove a modified/reindexed/deleted doc_id from persisted scan coverage records."""
+        for key in (
+            "contradiction_assessed_docs",
+            "duplicate_assessed_docs",
+            "outdated_assessed_docs",
+        ):
+            row = conn.execute(
+                "SELECT state_value, updated_at FROM scan_state WHERE state_key = ?",
+                (key,),
+            ).fetchone()
+            if row is None:
+                continue
+            try:
+                parsed = json.loads(str(row["state_value"]))
+            except json.JSONDecodeError:
+                continue
+            changed = False
+            if isinstance(parsed, list) and doc_id in parsed:
+                parsed = [d for d in parsed if d != doc_id]
+                changed = True
+            elif isinstance(parsed, dict) and doc_id in parsed.get("doc_ids", []):
+                parsed["doc_ids"] = [d for d in parsed["doc_ids"] if d != doc_id]
+                changed = True
+            if changed:
+                conn.execute(
+                    "UPDATE scan_state SET state_value = ? WHERE state_key = ?",
+                    (json.dumps(parsed), key),
+                )
+
     def clear_contradiction_findings(self) -> int:
         """Delete all rows in contradiction_findings and mark linked active corrections stale."""
         with get_connection(self.db_path) as conn:
@@ -778,6 +815,9 @@ class DocumentRepository:
                 conn,
                 finding_type="contradiction",
                 stale_reason="Contradiction findings were cleared or rebuilt.",
+            )
+            conn.execute(
+                "DELETE FROM scan_state WHERE state_key IN ('contradiction_assessed_docs', 'contradiction_scan_config')"
             )
             cur = conn.execute("DELETE FROM contradiction_findings")
             return int(cur.rowcount)
@@ -922,6 +962,9 @@ class DocumentRepository:
                 finding_type="duplicate",
                 stale_reason="Duplicate findings were cleared or rebuilt.",
             )
+            conn.execute(
+                "DELETE FROM scan_state WHERE state_key IN ('duplicate_assessed_docs', 'duplicate_scan_config')"
+            )
             cur = conn.execute("DELETE FROM duplicate_findings")
             return int(cur.rowcount)
 
@@ -1015,6 +1058,9 @@ class DocumentRepository:
                 conn,
                 finding_type="outdated",
                 stale_reason="Outdated findings were cleared or rebuilt.",
+            )
+            conn.execute(
+                "DELETE FROM scan_state WHERE state_key IN ('outdated_assessed_docs', 'outdated_scan_config')"
             )
             cur = conn.execute("DELETE FROM outdated_findings")
             return int(cur.rowcount)
@@ -1625,3 +1671,95 @@ class DocumentRepository:
                 (correction_id,),
             ).fetchall()
             return self._mark_corrections_stale_in_conn(conn, rows, stale_reason, actor_label=actor_label)
+
+    # ------------------------------------------------------------------
+    # Phase 12: Dashboard Scan State, Audit Summaries & Health Snapshots
+    # ------------------------------------------------------------------
+
+    def list_all_scan_states(self) -> dict[str, dict[str, str]]:
+        """Return all persisted scan_state keys with their values and updated_at timestamps."""
+        with get_connection(self.db_path) as conn:
+            rows = conn.execute(
+                "SELECT state_key, state_value, updated_at FROM scan_state ORDER BY updated_at DESC"
+            ).fetchall()
+        return {
+            str(row["state_key"]): {
+                "state_value": str(row["state_value"]),
+                "updated_at": str(row["updated_at"]),
+            }
+            for row in rows
+        }
+
+    def list_recent_review_history(self, limit: int = 15) -> list[dict[str, Any]]:
+        """Return recent correction review events joined with finding_type and original_doc_id."""
+        with get_connection(self.db_path) as conn:
+            rows = conn.execute(
+                """
+                SELECT h.history_id, h.correction_id, h.action, h.previous_status,
+                       h.new_status, h.reviewer_label, h.notes, h.acted_at,
+                       s.finding_type, s.finding_id, s.original_doc_id
+                FROM correction_review_history h
+                INNER JOIN correction_suggestions s ON h.correction_id = s.correction_id
+                ORDER BY h.acted_at DESC, h.rowid DESC
+                LIMIT ?
+                """,
+                (max(1, int(limit)),),
+            ).fetchall()
+        return [dict(row) for row in rows]
+
+    def save_health_snapshot(
+        self,
+        trigger_scan_type: str,
+        reference_date: str,
+        total_documents: int,
+        eligible_assessed_documents: int,
+        issue_free_documents: int,
+        health_score: float | None,
+        scan_coverage_pct: float,
+        unresolved_findings_count: int,
+        captured_at: str | None = None,
+    ) -> str:
+        """Persist a real timestamped Knowledge Health snapshot after an analysis run."""
+        snapshot_id = f"SNAP-{uuid.uuid4().hex[:10].upper()}"
+        ts = captured_at or _utc_now_iso()
+        with get_connection(self.db_path) as conn:
+            conn.execute(
+                """
+                INSERT INTO health_snapshots (
+                    snapshot_id, captured_at, trigger_scan_type, reference_date,
+                    total_documents, eligible_assessed_documents, issue_free_documents,
+                    health_score, scan_coverage_pct, unresolved_findings_count
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    snapshot_id,
+                    ts,
+                    trigger_scan_type,
+                    reference_date,
+                    int(total_documents),
+                    int(eligible_assessed_documents),
+                    int(issue_free_documents),
+                    None if health_score is None else float(health_score),
+                    float(scan_coverage_pct),
+                    int(unresolved_findings_count),
+                ),
+            )
+        return snapshot_id
+
+    def list_health_snapshots(
+        self,
+        reference_date: str | None = None,
+        limit: int = 30,
+    ) -> list[dict[str, Any]]:
+        """Return historical real health snapshots ordered chronologically (oldest first)."""
+        query = "SELECT * FROM health_snapshots"
+        params: list[Any] = []
+        if reference_date:
+            query += " WHERE reference_date = ?"
+            params.append(reference_date)
+        query += " ORDER BY captured_at DESC, rowid DESC LIMIT ?"
+        params.append(max(1, int(limit)))
+        with get_connection(self.db_path) as conn:
+            rows = conn.execute(query, params).fetchall()
+        # Reverse in Python so trend chart renders oldest -> newest cleanly.
+        return [dict(row) for row in reversed(rows)]

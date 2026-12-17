@@ -734,7 +734,8 @@ def test_streamlit_corrections_tab_renders(
     app_path = Path(__file__).resolve().parent.parent / "app.py"
     app = AppTest.from_file(str(app_path)).run(timeout=15)
     assert not app.exception
-    assert len(app.tabs) == 10
+    app.sidebar.radio[0].set_value("AI Corrections & Human Review").run(timeout=15)
+    assert not app.exception
     assert any("AI Corrections & Human-in-the-Loop Review" in h.value for h in app.subheader)
 
 

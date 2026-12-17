@@ -327,11 +327,16 @@ class ContradictionDetector:
             )
 
         if not candidate_pairs:
+            now_empty_iso = datetime.now(timezone.utc).isoformat(timespec="seconds")
+            self.repository.set_scan_state("contradiction_scan_config", config_sig, now_empty_iso)
             self.repository.set_scan_state(
-                "contradiction_scan_config",
-                config_sig,
-                datetime.now(timezone.utc).isoformat(timespec="seconds"),
+                "contradiction_assessed_docs",
+                json.dumps(sorted({c["doc_id"] for c in chunks})),
+                now_empty_iso,
             )
+            from src.analysis.health_dashboard import record_analysis_health_snapshot
+
+            record_analysis_health_snapshot(self.repository, "contradiction")
             existing_findings = self.repository.list_contradiction_findings()
             return ContradictionScanResult(
                 status="up_to_date",
@@ -413,6 +418,14 @@ class ContradictionDetector:
 
         inserted = self.repository.save_contradiction_findings(new_records)
         self.repository.set_scan_state("contradiction_scan_config", config_sig, now_iso)
+        self.repository.set_scan_state(
+            "contradiction_assessed_docs",
+            json.dumps(sorted({c["doc_id"] for c in chunks})),
+            now_iso,
+        )
+        from src.analysis.health_dashboard import record_analysis_health_snapshot
+
+        record_analysis_health_snapshot(self.repository, "contradiction")
         all_findings = self.repository.list_contradiction_findings()
         elapsed = time.perf_counter() - t0
 

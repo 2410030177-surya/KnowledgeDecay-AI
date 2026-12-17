@@ -349,3 +349,29 @@ Observed on the 8-document synthetic corpus (`reference_date = 2026-02-15`, sequ
   - **Preserved Earlier Omission Observation (`task-1641`, saved for Phase 14):** In an earlier live run (`14.26 s`), `llama3.2:3b` omitted `"Store receipt required."` cleanly caught by `detect_omitted_original_conditions` (`needs_manual_review`), then restored via human edit (`edited_and_approved`).
 - **Equal-Authority Stipend Conflict (`DOC-EQ-A` `500 USD` vs `DOC-EQ-B` `900 USD`):** Returned **`needs_manual_review`** without picking a winner, then transitioned to **`rejected`** with human escalation notes.
 - **Memory & Storage:** Benchmark RSS **`480.2 MB -> 561.3 MB`** (`2,718.5 MB` active system free RAM; **`3,223.3 MB`** free after cleanup), `OLLAMA_PROCS=0`, GPU VRAM **`202 MiB / 4,096 MiB`** (Windows display baseline after Ollama stopped), **`68.91 GB`** free on C drive.
+
+
+---
+
+## Phase 12 Tests: Enterprise Dashboard, Theme & Navigation (Completed — 2026-12-17)
+
+### 1. Automated Test Suite (`tests/test_phase12_dashboard.py` + Phase 2–11 Regressions)
+
+- **Full Suite (`.venv\Scripts\python.exe -m pytest -v`):** **`76 passed in 176.32s (0:02:56)`** (`0` failed, `0` skipped — `71` Phase 2–11 tests + `5` Phase 12 tests; Phase 3–11 UI navigation tests upgraded from `len(app.tabs)` to `app.sidebar.radio[0].set_value(...)` without weakening functional assertions).
+- **Phase 12 Tests (`tests/test_phase12_dashboard.py`):** **`5 passed`** as part of the full verified suite.
+
+| Test | Status | Verified Observation |
+| :--- | :--- | :--- |
+| `test_empty_and_unassessed_dashboard_never_fabricates_perfect_score` | PASSED | Verified empty DB and unassessed uploaded docs yield `health_score=None` (`"Not assessed"`), `0.0%` coverage, `[]` trend snapshots, and zero BGE/NLI model loading (`_ensure_loaded` mocked to fail if invoked) |
+| `test_dashboard_metrics_health_score_filters_coverage_trend_and_exports` | PASSED | Verified 7-doc refund + IT security corpus: exact lifecycle counts (`4` active, `1` historical, `2` draft/future), `100%` comprehensive coverage, exact document-level `health_score`, approving a suggestion advances `review_progress_pct=100%` WITHOUT inflating `health_score`, category/scope filters keep `kb_total_documents=7`, date shifts exclude incompatible outdated findings, raw files stay intact, exports exclude raw passages, and uploading 5 unassessed docs drops coverage `< 50%` back to `"Not assessed"` |
+| `test_streamlit_dashboard_and_all_ten_navigation_pages_render` | PASSED | `AppTest` verified `Knowledge Health Dashboard` landing view (`"Not assessed"`), zero BGE/NLI loading during render, and clean navigation across all 10 `NAV_PAGES` sidebar sections |
+| `test_partial_single_scan_coverage_invalidation_and_failed_scan_safety` | PASSED | Verified single-scanner runs track `partial_coverage_pct` separately while keeping comprehensive `scan_coverage_pct=0.0%` and `health_score=None`, failed scans do not mark documents assessed, and metadata edits / re-indexing / clearing findings / deletions invalidate affected assessed coverage states |
+| `test_cross_page_dashboard_button_and_safe_html_escaping` | PASSED | Verified dashboard cross-page navigation buttons switch active sidebar sections cleanly and HTML KPI/explanation strings escape unsafe characters (`html.escape`) |
+
+### 2. Measured Dashboard Performance, Resources & Privacy
+
+- **Reproducible Benchmark (`python -m evaluation.benchmark_phase12_dashboard`, 7-doc synthetic corpus, SQLite + SQLite-only KG):**
+  - Dashboard Compute Latency: **`17.43 ms`**
+  - Process RSS Memory: **`589.3 MB`** before -> **`589.3 MB`** after (`delta=+0.00 MB`, zero BGE/NLI/Llama model weights loaded) | Free System RAM during benchmark: **`2,196.2 MB`**
+  - Synthetic Corpus Results: `7` total docs (`4` active, `1` historical, `2` draft/future); findings: `1` outdated, `14` contradictions (`3` unresolved), `1` duplicate; coverage & score: `100.0%` comprehensive (`100.0%` partial), `health_score=50.0%` (`At Risk`, `2/4` issue-free active docs).
+- **Cleanup & System Resources:** Temporary Ollama stopped (`OLLAMA_PROCS=0`), GPU VRAM **`0 MiB / 4,096 MiB`**, system free RAM **`3,279.6 MB`**, C-drive free space **`73.40 GB`**, zero external CDNs/fonts/AI APIs.

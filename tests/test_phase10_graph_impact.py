@@ -438,7 +438,8 @@ def test_streamlit_knowledge_graph_tab_renders(
     app_path = Path(__file__).resolve().parent.parent / "app.py"
     app = AppTest.from_file(str(app_path)).run(timeout=15)
     assert not app.exception
-    assert len(app.tabs) >= 9
+    app.sidebar.radio[0].set_value("Knowledge Graph & Change Impact").run(timeout=15)
+    assert not app.exception
     assert any("Knowledge Graph & Change Impact Analysis" in h.value for h in app.subheader)
 
 

@@ -158,6 +158,9 @@ def _build_plotly_graph(
     fig.update_layout(
         height=470,
         margin={"l": 10, "r": 10, "t": 30, "b": 10},
+        paper_bgcolor="rgba(0,0,0,0)",
+        plot_bgcolor="rgba(0,0,0,0)",
+        font={"color": "#E5ECF6"},
         showlegend=True,
         legend={"orientation": "h", "yanchor": "bottom", "y": 1.02, "xanchor": "left", "x": 0},
         annotations=annotations,

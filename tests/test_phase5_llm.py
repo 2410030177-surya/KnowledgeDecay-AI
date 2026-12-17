@@ -175,5 +175,6 @@ def test_streamlit_local_ai_tab_renders(tmp_path: Path, monkeypatch: pytest.Monk
     app_path = Path(__file__).resolve().parent.parent / "app.py"
     app = AppTest.from_file(str(app_path)).run()
     assert not app.exception
-    assert len(app.tabs) >= 4
+    app.sidebar.radio[0].set_value("Local AI & System Status").run()
+    assert not app.exception
     assert any("Local LLM Testing Interface Only" in msg.value for msg in app.info)

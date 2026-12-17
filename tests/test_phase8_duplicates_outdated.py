@@ -632,7 +632,8 @@ def test_streamlit_duplicate_outdated_tab_renders(
     app_path = Path(__file__).resolve().parent.parent / "app.py"
     app = AppTest.from_file(str(app_path)).run()
     assert not app.exception
-    assert len(app.tabs) >= 7
+    app.sidebar.radio[0].set_value("Duplicate & Outdated Detection").run()
+    assert not app.exception
     assert any("Duplicate & Outdated Information Detection" in h.value for h in app.subheader)
 
 

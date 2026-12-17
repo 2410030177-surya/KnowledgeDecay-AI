@@ -786,6 +786,11 @@ class DuplicateDetector:
 
         inserted = self.repository.save_duplicate_findings(new_records)
         self.repository.set_scan_state("duplicate_scan_config", config_sig, now_iso)
+        assessed_ids = sorted({p["doc_id"] for p in pages} | {c["doc_id"] for c in all_chunks})
+        self.repository.set_scan_state("duplicate_assessed_docs", json.dumps(assessed_ids), now_iso)
+        from src.analysis.health_dashboard import record_analysis_health_snapshot
+
+        record_analysis_health_snapshot(self.repository, "duplicate")
         all_findings = self.repository.list_duplicate_findings()
         elapsed = time.perf_counter() - t0
 

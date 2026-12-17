@@ -208,6 +208,22 @@ CREATE TABLE IF NOT EXISTS correction_review_history (
 );
 """
 
+# Stores genuine timestamped snapshots ONLY after completed analysis scans (never fabricated).
+HEALTH_SNAPSHOTS_TABLE_SQL = """
+CREATE TABLE IF NOT EXISTS health_snapshots (
+    snapshot_id TEXT PRIMARY KEY,
+    captured_at TEXT NOT NULL,
+    trigger_scan_type TEXT NOT NULL,
+    reference_date TEXT NOT NULL,
+    total_documents INTEGER NOT NULL,
+    eligible_assessed_documents INTEGER NOT NULL,
+    issue_free_documents INTEGER NOT NULL,
+    health_score REAL,
+    scan_coverage_pct REAL NOT NULL,
+    unresolved_findings_count INTEGER NOT NULL
+);
+"""
+
 INDEXES_SQL = (
     "CREATE INDEX IF NOT EXISTS idx_documents_sha256 ON documents (sha256_hash);",
     "CREATE INDEX IF NOT EXISTS idx_documents_category ON documents (category);",
@@ -226,6 +242,7 @@ INDEXES_SQL = (
     "CREATE INDEX IF NOT EXISTS idx_corr_finding ON correction_suggestions (finding_type, finding_id);",
     "CREATE INDEX IF NOT EXISTS idx_corr_orig_doc ON correction_suggestions (original_doc_id);",
     "CREATE INDEX IF NOT EXISTS idx_corr_history_corr_id ON correction_review_history (correction_id);",
+    "CREATE INDEX IF NOT EXISTS idx_health_snapshots_captured ON health_snapshots (captured_at);",
 )
 
 
@@ -255,5 +272,6 @@ def init_db(db_path: Path) -> None:
         conn.execute(OUTDATED_FINDINGS_TABLE_SQL)
         conn.execute(CORRECTION_SUGGESTIONS_TABLE_SQL)
         conn.execute(CORRECTION_REVIEW_HISTORY_TABLE_SQL)
+        conn.execute(HEALTH_SNAPSHOTS_TABLE_SQL)
         for index_sql in INDEXES_SQL:
             conn.execute(index_sql)

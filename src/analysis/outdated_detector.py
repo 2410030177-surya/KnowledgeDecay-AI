@@ -660,6 +660,14 @@ class OutdatedDetector:
 
         inserted = self.repository.save_outdated_findings(new_records)
         self.repository.set_scan_state("outdated_scan_config", config_sig, now_iso)
+        self.repository.set_scan_state(
+            "outdated_assessed_docs",
+            json.dumps({"reference_date": ref_date_str, "doc_ids": sorted({c["doc_id"] for c in chunks})}),
+            now_iso,
+        )
+        from src.analysis.health_dashboard import record_analysis_health_snapshot
+
+        record_analysis_health_snapshot(self.repository, "outdated", reference_date=ref_date_str)
         all_findings = self.repository.list_outdated_findings()
         elapsed = time.perf_counter() - t0
 

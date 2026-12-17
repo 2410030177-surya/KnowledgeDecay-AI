@@ -288,4 +288,6 @@ def test_streamlit_search_tab_renders_without_eager_model_load(
     app_path = Path(__file__).resolve().parent.parent / "app.py"
     app = AppTest.from_file(str(app_path)).run()
     assert not app.exception
-    assert len(app.tabs) >= 3
+    app.sidebar.radio[0].set_value("Semantic Search").run()
+    assert not app.exception
+    assert any("Chunking & FAISS Vector Indexing" in h.value for h in app.subheader)

@@ -383,5 +383,6 @@ def test_streamlit_basic_rag_tab_renders(tmp_path: Path, monkeypatch: pytest.Mon
     app_path = Path(__file__).resolve().parent.parent / "app.py"
     app = AppTest.from_file(str(app_path)).run()
     assert not app.exception
-    assert len(app.tabs) >= 5
+    app.sidebar.radio[0].set_value("Basic RAG").run()
+    assert not app.exception
     assert any("Basic RAG Only (Not Temporal RAG)" in msg.value for msg in app.info)
